@@ -1,11 +1,19 @@
 import React, { useMemo, useState } from 'react';
 import {
   Anchor,
+  Bookmark,
+  CircleDot,
   CloudRain,
   Compass,
   Download,
+  HardDriveDownload,
   Layers,
+  MapPin,
   Ruler,
+  Save,
+  Trash2,
+  Volume2,
+  VolumeX,
   Watch,
   Waves,
   Wind,
@@ -25,6 +33,8 @@ import {
 } from '@sg-navionics/core';
 import { PORT_MARINE_NOTICES } from '@sg-navionics/sg-geodata';
 import type { LayerVisibility } from './NavChart';
+import type { SavedWaypoint } from '../services/authClient';
+import { precacheSingaporeCharts } from '../services/offlineCache';
 
 export type DockTab = 'chart' | 'tides' | 'weather' | 'tools' | null;
 
@@ -42,12 +52,27 @@ interface BottomDockProps {
   profile: VesselProfile;
   onChangeProfile: (p: VesselProfile) => void;
   activeRoute: PlannedRoute | null;
+  savedRoutes: PlannedRoute[];
   onPlanRoute: (startId: string, endId: string) => void;
+  onSaveActiveRoute: () => void;
+  onLoadSavedRoute: (r: PlannedRoute) => void;
+  onDeleteSavedRoute: (id: string) => void;
   onClearRoute: () => void;
+  savedWaypoints: SavedWaypoint[];
+  onDeleteWaypoint: (id: string) => void;
+  onFlyToWaypoint: (wp: SavedWaypoint) => void;
+  plotMode: 'none' | 'route' | 'waypoint';
+  onSetPlotMode: (m: 'none' | 'route' | 'waypoint') => void;
   erblMode: boolean;
   onToggleErbl: () => void;
   anchorActive: boolean;
   onToggleAnchor: () => void;
+  recordingTrack: boolean;
+  recordedDistNm: number;
+  onToggleRecording: () => void;
+  onExportTrackGpx: () => void;
+  audioEnabled: boolean;
+  onToggleAudio: () => void;
   vtisSector: string;
   vtisVhf: string;
   vesselCount: number;
@@ -72,12 +97,27 @@ export const BottomDock: React.FC<BottomDockProps> = ({
   profile,
   onChangeProfile,
   activeRoute,
+  savedRoutes,
   onPlanRoute,
+  onSaveActiveRoute,
+  onLoadSavedRoute,
+  onDeleteSavedRoute,
   onClearRoute,
+  savedWaypoints,
+  onDeleteWaypoint,
+  onFlyToWaypoint,
+  plotMode,
+  onSetPlotMode,
   erblMode,
   onToggleErbl,
   anchorActive,
   onToggleAnchor,
+  recordingTrack,
+  recordedDistNm,
+  onToggleRecording,
+  onExportTrackGpx,
+  audioEnabled,
+  onToggleAudio,
   vtisSector,
   vtisVhf,
   vesselCount,
@@ -90,6 +130,7 @@ export const BottomDock: React.FC<BottomDockProps> = ({
   const [startId, setStartId] = useState('one15');
   const [endId, setEndId] = useState('raffles-lh');
   const [keyDraft, setKeyDraft] = useState(aisApiKey);
+  const [cacheProgress, setCacheProgress] = useState<string>('');
 
   const station = SINGAPORE_TIDE_STATIONS.find((s) => s.id === stationId) ?? SINGAPORE_TIDE_STATIONS[0];
   const activeTimeMs = baseTimeMs + offsetHours * 3600000;
@@ -130,6 +171,14 @@ export const BottomDock: React.FC<BottomDockProps> = ({
     URL.revokeObjectURL(url);
   };
 
+  const handlePrecache = async () => {
+    setCacheProgress('Starting...');
+    const res = await precacheSingaporeCharts((done, total) => {
+      setCacheProgress(`Caching ${done}/${total} tiles...`);
+    });
+    setCacheProgress(`Offline Ready (${res.cached}/${res.total} tiles cached)`);
+  };
+
   const formattedTime = new Date(activeTimeMs).toLocaleString('en-SG', {
     weekday: 'short',
     hour: '2-digit',
@@ -146,7 +195,7 @@ export const BottomDock: React.FC<BottomDockProps> = ({
               {activeTab === 'chart' && 'Chart Layers'}
               {activeTab === 'tides' && 'Singapore Tides & Currents'}
               {activeTab === 'weather' && 'NEA Weather & Alerts'}
-              {activeTab === 'tools' && 'Route, Safety & Vessel'}
+              {activeTab === 'tools' && 'Routes, Waypoints & Tools'}
             </span>
             <button className="btn" style={{ padding: '4px 6px' }} onClick={() => onSelectTab(null)}>
               <X size={15} />
@@ -162,7 +211,7 @@ export const BottomDock: React.FC<BottomDockProps> = ({
                   <input type="checkbox" checked={layers.openseamap} onChange={() => onToggleLayer('openseamap')} />
                 </label>
                 <label className="toggle-item">
-                  <span>Water Depth & Safety Shading</span>
+                  <span>Water Depth Soundings & UKC</span>
                   <input type="checkbox" checked={layers.bathymetry} onChange={() => onToggleLayer('bathymetry')} />
                 </label>
                 <label className="toggle-item">
@@ -184,11 +233,11 @@ export const BottomDock: React.FC<BottomDockProps> = ({
                   <input type="checkbox" checked={layers.ais} onChange={() => onToggleLayer('ais')} />
                 </label>
                 <label className="toggle-item">
-                  <span>Tidal Streams</span>
+                  <span>Tidal Stream Arrows</span>
                   <input type="checkbox" checked={layers.streams} onChange={() => onToggleLayer('streams')} />
                 </label>
                 <label className="toggle-item">
-                  <span>Rain Radar & Wind</span>
+                  <span>Wind Arrows & Rain Radar</span>
                   <input
                     type="checkbox"
                     checked={layers.radar || layers.wind}
@@ -321,8 +370,8 @@ export const BottomDock: React.FC<BottomDockProps> = ({
                 <div style={{ fontSize: 12, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 6 }}>
                   <CloudRain size={13} color="#38bdf8" />
                   {(weather.rainfallStations?.length ?? 0) > 0
-                    ? `Active rain at ${weather.rainfallStations!.length} NEA gauge(s) — toggle Rain Radar in Chart`
-                    : 'No active rain cells detected across Singapore NEA gauges'}
+                    ? `Active rain at ${weather.rainfallStations!.length} NEA gauge(s)`
+                    : 'No active rain cells across Singapore gauges'}
                 </div>
 
                 <div style={{ fontSize: 12, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -336,28 +385,74 @@ export const BottomDock: React.FC<BottomDockProps> = ({
 
             {activeTab === 'tools' && (
               <>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 6 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 5 }}>
                   <button
                     className={`btn ${erblMode ? 'primary' : ''}`}
+                    style={{ padding: '7px 4px', fontSize: 11 }}
                     onClick={() => {
                       onToggleErbl();
                       onSelectTab(null);
                     }}
                   >
-                    <Ruler size={14} /> ERBL
+                    <Ruler size={13} /> ERBL
                   </button>
                   <button
                     className={`btn ${anchorActive ? 'primary' : ''}`}
+                    style={{ padding: '7px 4px', fontSize: 11 }}
                     onClick={onToggleAnchor}
                   >
-                    <Anchor size={14} /> Anchor
+                    <Anchor size={13} /> Anchor
                   </button>
-                  <button className="btn" onClick={onOpenWearable}>
-                    <Watch size={14} /> Watch
+                  <button
+                    className={`btn ${recordingTrack ? 'danger' : ''}`}
+                    style={{ padding: '7px 4px', fontSize: 11 }}
+                    onClick={onToggleRecording}
+                  >
+                    <CircleDot size={13} /> {recordingTrack ? 'Stop' : 'Rec'}
+                  </button>
+                  <button
+                    className="btn"
+                    style={{ padding: '7px 4px', fontSize: 11 }}
+                    onClick={onToggleAudio}
+                    title="Toggle Audio Alarms"
+                  >
+                    {audioEnabled ? <Volume2 size={13} /> : <VolumeX size={13} />} Audio
                   </button>
                 </div>
 
-                <div className="section-label" style={{ marginTop: 4 }}>Auto-Route (Singapore Waters)</div>
+                {(recordingTrack || recordedDistNm > 0) && (
+                  <div className="card-subtle" style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <span>
+                      <strong>Trip Track:</strong> {recordedDistNm.toFixed(2)} NM {recordingTrack ? '(Recording)' : ''}
+                    </span>
+                    <button className="btn" style={{ padding: '4px 8px' }} onClick={onExportTrackGpx}>
+                      <Download size={12} /> GPX
+                    </button>
+                  </div>
+                )}
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+                  <button
+                    className={`btn ${plotMode === 'route' ? 'primary' : ''}`}
+                    onClick={() => {
+                      onSetPlotMode(plotMode === 'route' ? 'none' : 'route');
+                      onSelectTab(null);
+                    }}
+                  >
+                    <MapPin size={13} /> Tap-Plot Route
+                  </button>
+                  <button
+                    className={`btn ${plotMode === 'waypoint' ? 'primary' : ''}`}
+                    onClick={() => {
+                      onSetPlotMode(plotMode === 'waypoint' ? 'none' : 'waypoint');
+                      onSelectTab(null);
+                    }}
+                  >
+                    <Bookmark size={13} /> Drop Waypoint
+                  </button>
+                </div>
+
+                <div className="section-label" style={{ marginTop: 2 }}>Auto-Route (Singapore Waters)</div>
                 <div className="kv-grid">
                   <select className="input-field" value={startId} onChange={(e) => setStartId(e.target.value)}>
                     {SINGAPORE_NAV_GRAPH.map((n) => (
@@ -392,10 +487,59 @@ export const BottomDock: React.FC<BottomDockProps> = ({
                       {activeRoute.totalDistanceNm} NM • {activeRoute.estimatedMinutes} min • Min Depth{' '}
                       {activeRoute.minDepthMeters}m
                     </div>
-                    <button className="btn" onClick={handleDownloadGpx}>
-                      <Download size={13} /> Export GPX
-                    </button>
+                    <div style={{ display: 'flex', gap: 6 }}>
+                      <button className="btn primary" style={{ flex: 1 }} onClick={onSaveActiveRoute}>
+                        <Save size={12} /> Save Route
+                      </button>
+                      <button className="btn" onClick={handleDownloadGpx}>
+                        <Download size={12} /> GPX
+                      </button>
+                    </div>
                   </div>
+                )}
+
+                {savedRoutes.length > 0 && (
+                  <>
+                    <div className="section-label">Saved Routes ({savedRoutes.length})</div>
+                    {savedRoutes.map((r) => (
+                      <div key={r.id} className="toggle-item" style={{ cursor: 'default' }}>
+                        <span
+                          style={{ cursor: 'pointer', flex: 1 }}
+                          onClick={() => {
+                            onLoadSavedRoute(r);
+                            onSelectTab(null);
+                          }}
+                        >
+                          {r.name} ({r.totalDistanceNm} NM)
+                        </span>
+                        <button className="btn" style={{ padding: '3px 6px' }} onClick={() => onDeleteSavedRoute(r.id)}>
+                          <Trash2 size={12} />
+                        </button>
+                      </div>
+                    ))}
+                  </>
+                )}
+
+                {savedWaypoints.length > 0 && (
+                  <>
+                    <div className="section-label">Saved Waypoints ({savedWaypoints.length})</div>
+                    {savedWaypoints.map((wp) => (
+                      <div key={wp.id} className="toggle-item" style={{ cursor: 'default' }}>
+                        <span
+                          style={{ cursor: 'pointer', flex: 1 }}
+                          onClick={() => {
+                            onFlyToWaypoint(wp);
+                            onSelectTab(null);
+                          }}
+                        >
+                          ★ {wp.name}
+                        </span>
+                        <button className="btn" style={{ padding: '3px 6px' }} onClick={() => onDeleteWaypoint(wp.id)}>
+                          <Trash2 size={12} />
+                        </button>
+                      </div>
+                    ))}
+                  </>
                 )}
 
                 <div className="section-label" style={{ marginTop: 4 }}>
@@ -410,6 +554,16 @@ export const BottomDock: React.FC<BottomDockProps> = ({
                   onChange={(e) => onChangeProfile({ ...profile, draftMeters: Number(e.target.value) })}
                   className="time-slider"
                 />
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+                  <button className="btn" onClick={handlePrecache}>
+                    <HardDriveDownload size={13} /> Offline Charts
+                  </button>
+                  <button className="btn" onClick={onOpenWearable}>
+                    <Watch size={13} /> Watch BLE
+                  </button>
+                </div>
+                {cacheProgress && <div style={{ fontSize: 11, color: 'var(--accent)' }}>{cacheProgress}</div>}
 
                 <div className="section-label">MPA Notices</div>
                 {PORT_MARINE_NOTICES.slice(0, 2).map((n) => (

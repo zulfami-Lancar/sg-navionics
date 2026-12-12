@@ -1,9 +1,11 @@
 import React from 'react';
-import { Crosshair, LifeBuoy, Minus, Plus } from 'lucide-react';
+import { Compass, Crosshair, LifeBuoy, Minus, Plus } from 'lucide-react';
 
 interface QuickRailProps {
   mobActive: boolean;
   onToggleMob: () => void;
+  courseUp: boolean;
+  onToggleCourseUp: () => void;
   onCenterGps: () => void;
   onZoomIn: () => void;
   onZoomOut: () => void;
@@ -12,6 +14,8 @@ interface QuickRailProps {
 export const QuickRail: React.FC<QuickRailProps> = ({
   mobActive,
   onToggleMob,
+  courseUp,
+  onToggleCourseUp,
   onCenterGps,
   onZoomIn,
   onZoomOut,
@@ -28,6 +32,14 @@ export const QuickRail: React.FC<QuickRailProps> = ({
 
       <button className="fab-btn" onClick={onCenterGps} title="Center on GPS">
         <Crosshair size={18} />
+      </button>
+
+      <button
+        className={`fab-btn ${courseUp ? 'active' : ''}`}
+        onClick={onToggleCourseUp}
+        title={courseUp ? 'Course-Up Mode (Tap for North-Up)' : 'North-Up Mode (Tap for Course-Up)'}
+      >
+        <Compass size={18} />
       </button>
 
       <button className="fab-btn desktop-only" onClick={onZoomIn} title="Zoom In">

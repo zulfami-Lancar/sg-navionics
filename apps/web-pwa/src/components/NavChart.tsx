@@ -24,6 +24,8 @@ import {
   ZONES_GEOJSON,
 } from '@sg-navionics/sg-geodata';
 
+import type { SavedWaypoint } from '../services/authClient';
+
 export interface LayerVisibility {
   openseamap: boolean;
   bathymetry: boolean;
@@ -52,7 +54,12 @@ interface NavChartProps {
   mob: MobState;
   erblMode: boolean;
   erblPoints: LatLng[];
-  onErblClick: (pt: LatLng) => void;
+  plotMode: 'none' | 'route' | 'waypoint';
+  savedWaypoints: SavedWaypoint[];
+  recordedTrack: [number, number][];
+  courseUp: boolean;
+  ownCog: number;
+  onMapTap: (pt: LatLng) => void;
   onSelectVessel: (vessel: AisVessel | null) => void;
   mapRefOut: React.MutableRefObject<maplibregl.Map | null>;
 }
@@ -128,6 +135,28 @@ function createShipSdfIcon(): ImageData {
   return ctx.getImageData(0, 0, size, size);
 }
 
+/** Creates a directional wind/current arrow (pointing North) for SDF rotation */
+function createArrowSdfIcon(): ImageData {
+  const size = 36;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  ctx.clearRect(0, 0, size, size);
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.moveTo(size / 2, 3);
+  ctx.lineTo(size - 9, 15);
+  ctx.lineTo(size / 2 + 3, 15);
+  ctx.lineTo(size / 2 + 3, size - 4);
+  ctx.lineTo(size / 2 - 3, size - 4);
+  ctx.lineTo(size / 2 - 3, 15);
+  ctx.lineTo(9, 15);
+  ctx.closePath();
+  ctx.fill();
+  return ctx.getImageData(0, 0, size, size);
+}
+
 export const NavChart: React.FC<NavChartProps> = ({
   theme,
   layers,
@@ -143,18 +172,23 @@ export const NavChart: React.FC<NavChartProps> = ({
   mob,
   erblMode,
   erblPoints,
-  onErblClick,
+  plotMode,
+  savedWaypoints,
+  recordedTrack,
+  courseUp,
+  ownCog,
+  onMapTap,
   onSelectVessel,
   mapRefOut,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const erblModeRef = useRef(erblMode);
-  const onErblClickRef = useRef(onErblClick);
+  const interactiveTapRef = useRef(false);
+  const onMapTapRef = useRef(onMapTap);
   const vesselsRef = useRef(vessels);
   const onSelectVesselRef = useRef(onSelectVessel);
 
-  erblModeRef.current = erblMode;
-  onErblClickRef.current = onErblClick;
+  interactiveTapRef.current = erblMode || plotMode !== 'none';
+  onMapTapRef.current = onMapTap;
   vesselsRef.current = vessels;
   onSelectVesselRef.current = onSelectVessel;
 
@@ -228,8 +262,9 @@ export const NavChart: React.FC<NavChartProps> = ({
     map.addControl(new maplibregl.ScaleControl({ maxWidth: 90, unit: 'nautical' }), 'bottom-left');
 
     map.on('load', () => {
-      // Register directional SDF ship icon
+      // Register directional SDF ship & wind arrow icons
       map.addImage('ship-icon', createShipSdfIcon(), { sdf: true });
+      map.addImage('arrow-icon', createArrowSdfIcon(), { sdf: true });
 
       // 1. Bathymetry Depth Zones (below seamarks)
       map.addSource('bathymetry', { type: 'geojson', data: BATHYMETRY_GEOJSON as GeoJSON.FeatureCollection });
@@ -392,27 +427,56 @@ export const NavChart: React.FC<NavChartProps> = ({
         },
       });
 
-      // 7. Wind Stations
+      // 7. Wind Stations (Directional Wind Arrows + Knot Labels)
       map.addSource('wind-stations', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
       map.addLayer({
-        id: 'wind-circles',
-        type: 'circle',
+        id: 'wind-arrows',
+        type: 'symbol',
         source: 'wind-stations',
+        layout: {
+          'icon-image': 'arrow-icon',
+          'icon-size': 0.58,
+          'icon-rotate': ['get', 'flowDeg'],
+          'icon-rotation-alignment': 'map',
+          'icon-allow-overlap': true,
+          'text-field': ['get', 'label'],
+          'text-size': 10,
+          'text-offset': [0, 1.4],
+          'text-anchor': 'top',
+          'text-font': ['Open Sans Semibold'],
+        },
         paint: {
-          'circle-radius': 8,
-          'circle-color': 'rgba(2, 132, 199, 0.22)',
-          'circle-stroke-width': 1.5,
-          'circle-stroke-color': '#0284c7',
+          'icon-color': '#0284c7',
+          'text-color': '#0369a1',
+          'text-halo-color': '#ffffff',
+          'text-halo-width': 1.2,
         },
       });
 
-      // 8. Tidal Streams
+      // 8. Tidal Streams (Directional Arrows + Speed Labels)
       map.addSource('tidal-streams', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
       map.addLayer({
-        id: 'tidal-streams-line',
-        type: 'line',
+        id: 'tidal-streams-arrows',
+        type: 'symbol',
         source: 'tidal-streams',
-        paint: { 'line-color': '#0d9488', 'line-width': 2.6 },
+        layout: {
+          'icon-image': 'arrow-icon',
+          'icon-size': 0.65,
+          'icon-rotate': ['get', 'directionDeg'],
+          'icon-rotation-alignment': 'map',
+          'icon-allow-overlap': true,
+          'text-field': ['get', 'label'],
+          'text-size': 10,
+          'text-offset': [0, 1.4],
+          'text-anchor': 'top',
+          'text-font': ['Open Sans Semibold'],
+        },
+        paint: {
+          'icon-color': '#0d9488',
+          'text-color': '#0f766e',
+          'text-halo-color': '#ffffff',
+          'text-halo-width': 1.2,
+        },
       });
 
       // 9. Lightning Strikes
@@ -429,13 +493,35 @@ export const NavChart: React.FC<NavChartProps> = ({
         },
       });
 
-      // 10. Active Planned Route
+      // 10. Active Planned Route & Recorded Trip Track
       map.addSource('active-route', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
       map.addLayer({
         id: 'active-route-line',
         type: 'line',
         source: 'active-route',
         paint: { 'line-color': '#e11d48', 'line-width': 3.5 },
+      });
+
+      map.addSource('recorded-track', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+      map.addLayer({
+        id: 'recorded-track-line',
+        type: 'line',
+        source: 'recorded-track',
+        paint: { 'line-color': '#10b981', 'line-width': 3 },
+      });
+
+      // Saved Personal Waypoints
+      map.addSource('saved-waypoints', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+      map.addLayer({
+        id: 'saved-waypoints-points',
+        type: 'circle',
+        source: 'saved-waypoints',
+        paint: {
+          'circle-radius': 6.5,
+          'circle-color': '#f59e0b',
+          'circle-stroke-width': 2,
+          'circle-stroke-color': '#ffffff',
+        },
       });
 
       // 11. Anchor Swing Circle
@@ -562,16 +648,27 @@ export const NavChart: React.FC<NavChartProps> = ({
         },
       });
 
-      // Interactive Popups: AIS, Landmarks, Zones & TSS/Fairways
+      // Interactive Popups: AIS, Landmarks, Saved Waypoints, Zones & TSS/Fairways
       map.on('click', 'ais-vessels-icons', (e) => {
-        if (erblModeRef.current) return;
+        if (interactiveTapRef.current) return;
         const mmsi = e.features?.[0]?.properties?.mmsi;
         const found = vesselsRef.current.find((v) => v.mmsi === mmsi) ?? null;
         onSelectVesselRef.current(found);
       });
 
+      map.on('click', 'saved-waypoints-points', (e) => {
+        if (interactiveTapRef.current) return;
+        const f = e.features?.[0];
+        if (!f || f.geometry.type !== 'Point') return;
+        const props = f.properties ?? {};
+        new maplibregl.Popup({ closeButton: true })
+          .setLngLat(f.geometry.coordinates as [number, number])
+          .setHTML(`<div style="color:#0f172a;font-size:12px;"><strong>★ ${props.name}</strong><br/>${props.category || 'Saved Spot'}</div>`)
+          .addTo(map);
+      });
+
       map.on('click', 'landmarks-circle', (e) => {
-        if (erblModeRef.current) return;
+        if (interactiveTapRef.current) return;
         const f = e.features?.[0];
         if (!f || f.geometry.type !== 'Point') return;
         const props = f.properties ?? {};
@@ -588,9 +685,8 @@ export const NavChart: React.FC<NavChartProps> = ({
       });
 
       map.on('click', 'zones-fill', (e) => {
-        if (erblModeRef.current) return;
-        // Avoid double popup if clicking a ship or landmark on top of a zone
-        const topHits = map.queryRenderedFeatures(e.point, { layers: ['ais-vessels-icons', 'landmarks-circle'] });
+        if (interactiveTapRef.current) return;
+        const topHits = map.queryRenderedFeatures(e.point, { layers: ['ais-vessels-icons', 'landmarks-circle', 'saved-waypoints-points'] });
         if (topHits.length > 0) return;
         const props = e.features?.[0]?.properties ?? {};
         new maplibregl.Popup({ closeButton: true })
@@ -605,7 +701,7 @@ export const NavChart: React.FC<NavChartProps> = ({
       });
 
       map.on('click', 'tss-lanes', (e) => {
-        if (erblModeRef.current) return;
+        if (interactiveTapRef.current) return;
         const props = e.features?.[0]?.properties ?? {};
         new maplibregl.Popup({ closeButton: true })
           .setLngLat(e.lngLat)
@@ -619,7 +715,7 @@ export const NavChart: React.FC<NavChartProps> = ({
       });
 
       map.on('click', 'fairway-lines', (e) => {
-        if (erblModeRef.current) return;
+        if (interactiveTapRef.current) return;
         const props = e.features?.[0]?.properties ?? {};
         new maplibregl.Popup({ closeButton: true })
           .setLngLat(e.lngLat)
@@ -628,8 +724,8 @@ export const NavChart: React.FC<NavChartProps> = ({
       });
 
       map.on('click', (e) => {
-        if (erblModeRef.current) {
-          onErblClickRef.current({ lat: e.lngLat.lat, lng: e.lngLat.lng });
+        if (interactiveTapRef.current) {
+          onMapTapRef.current({ lat: e.lngLat.lat, lng: e.lngLat.lng });
         }
       });
 
@@ -637,7 +733,7 @@ export const NavChart: React.FC<NavChartProps> = ({
         map.getCanvas().style.cursor = 'pointer';
       });
       map.on('mouseleave', 'ais-vessels-icons', () => {
-        map.getCanvas().style.cursor = erblModeRef.current ? 'crosshair' : '';
+        map.getCanvas().style.cursor = interactiveTapRef.current ? 'crosshair' : '';
       });
     });
 
@@ -694,8 +790,8 @@ export const NavChart: React.FC<NavChartProps> = ({
     setVis('ais-vectors-line', layers.ais);
     setVis('ais-trails-line', layers.ais);
     setVis('ais-labels', layers.ais);
-    setVis('tidal-streams-line', layers.streams);
-    setVis('wind-circles', layers.wind);
+    setVis('tidal-streams-arrows', layers.streams);
+    setVis('wind-arrows', layers.wind);
     setVis('live-rain-cells', layers.radar);
     setVis('lightning-points', layers.lightning);
 
@@ -811,30 +907,45 @@ export const NavChart: React.FC<NavChartProps> = ({
 
     setData('tidal-streams', {
       type: 'FeatureCollection',
-      features: streams.map((s) => {
-        const rad = (s.directionDeg * Math.PI) / 180;
-        const len = 0.012 + s.speedKnots * 0.008;
-        return {
-          type: 'Feature',
-          properties: { name: s.name, speedKnots: s.speedKnots, phase: s.phase },
-          geometry: {
-            type: 'LineString',
-            coordinates: [
-              [s.lng, s.lat],
-              [s.lng + Math.sin(rad) * len, s.lat + Math.cos(rad) * len],
-            ],
-          },
-        };
-      }),
+      features: streams.map((s) => ({
+        type: 'Feature',
+        properties: {
+          name: s.name,
+          directionDeg: s.directionDeg,
+          label: `${s.speedKnots}kn`,
+        },
+        geometry: { type: 'Point', coordinates: [s.lng, s.lat] },
+      })),
     });
 
     setData('wind-stations', {
       type: 'FeatureCollection',
       features: weather.windStations.map((w) => ({
         type: 'Feature',
-        properties: { name: w.name, speedKnots: w.speedKnots, directionDeg: w.directionDeg },
+        properties: {
+          name: w.name,
+          flowDeg: (w.directionDeg + 180) % 360,
+          label: `${Math.round(w.speedKnots)}kn`,
+        },
         geometry: { type: 'Point', coordinates: [w.lng, w.lat] },
       })),
+    });
+
+    setData('saved-waypoints', {
+      type: 'FeatureCollection',
+      features: savedWaypoints.map((wp) => ({
+        type: 'Feature',
+        properties: { name: wp.name, category: wp.category },
+        geometry: { type: 'Point', coordinates: [wp.lng, wp.lat] },
+      })),
+    });
+
+    setData('recorded-track', {
+      type: 'FeatureCollection',
+      features:
+        recordedTrack.length > 1
+          ? [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: recordedTrack } }]
+          : [],
     });
 
     setData('lightning', {
@@ -895,7 +1006,14 @@ export const NavChart: React.FC<NavChartProps> = ({
             ]
           : [],
     });
-  }, [vessels, cpaMap, ownPos, streams, weather, activeRoute, anchor, mob, erblPoints, mapRefOut]);
+  }, [vessels, cpaMap, ownPos, streams, weather, activeRoute, anchor, mob, erblPoints, savedWaypoints, recordedTrack, mapRefOut]);
+
+  // Smoothly rotate chart for Course-Up vs North-Up helm orientation
+  useEffect(() => {
+    const map = mapRefOut.current;
+    if (!map) return;
+    map.easeTo({ bearing: courseUp ? ownCog : 0, duration: 400 });
+  }, [courseUp, ownCog, mapRefOut]);
 
   return <div ref={containerRef} className="chart-canvas" />;
 };

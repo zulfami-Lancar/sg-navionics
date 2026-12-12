@@ -9,7 +9,7 @@ npm run build
 if ($LASTEXITCODE -ne 0) { Write-Error "Build failed"; exit 1 }
 
 Write-Host "`n=== 3/4: Creating & pushing GitHub repo under zulfami-lancar ===" -ForegroundColor Cyan
-gh auth switch -u zulfami-lancar 2>$null
+gh auth switch -u zulfami-Lancar 2>$null
 if ($LASTEXITCODE -ne 0) {
     Write-Host "Account 'zulfami-lancar' not found in gh CLI. Checking active GitHub login..." -ForegroundColor Yellow
     gh auth status
@@ -31,7 +31,8 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 Write-Host "`n=== 4/4: Deploying SG-Navionics PWA to Cloudflare Pages ===" -ForegroundColor Cyan
-npx wrangler pages deploy apps/web-pwa/dist --project-name sg-navionics
+$env:CLOUDFLARE_ACCOUNT_ID = "daa5890878ad8bf9a2148249b14e8dc3"
+npx wrangler pages deploy apps/web-pwa/dist --project-name sg-navionics --branch main --commit-dirty=true
 if ($LASTEXITCODE -ne 0) { Write-Error "Cloudflare Pages deploy failed"; exit 1 }
 
 Write-Host "`nDone! Your SG-Navionics PWA is live on Cloudflare Pages." -ForegroundColor Green

@@ -1,6 +1,7 @@
 import React from 'react';
-import { AlertTriangle, Moon, Sun, Sunset } from 'lucide-react';
+import { AlertTriangle, Moon, Sun, Sunset, User } from 'lucide-react';
 import type { DisplayTheme } from '@sg-navionics/core';
+import type { AuthUser } from '../services/authClient';
 
 interface TopHudProps {
   sogKn: number;
@@ -12,6 +13,8 @@ interface TopHudProps {
   alertCount: number;
   hasDangerAlert: boolean;
   onOpenAlerts: () => void;
+  user: AuthUser | null;
+  onOpenAccount: () => void;
 }
 
 export const TopHud: React.FC<TopHudProps> = ({
@@ -24,6 +27,8 @@ export const TopHud: React.FC<TopHudProps> = ({
   alertCount,
   hasDangerAlert,
   onOpenAlerts,
+  user,
+  onOpenAccount,
 }) => {
   return (
     <header className="top-pill">
@@ -65,6 +70,16 @@ export const TopHud: React.FC<TopHudProps> = ({
           {theme === 'day' && <Sun size={15} />}
           {theme === 'dusk' && <Sunset size={15} />}
           {theme === 'night' && <Moon size={15} />}
+        </button>
+
+        <button
+          className="icon-pill-btn"
+          onClick={onOpenAccount}
+          title={user ? `Signed in as ${user.username}` : 'Sign In / Cloud Sync'}
+          style={user ? { borderColor: 'var(--accent)' } : undefined}
+        >
+          <User size={14} color={user ? 'var(--accent)' : undefined} />
+          <span className="desktop-only">{user ? user.username.slice(0, 10) : 'Sign In'}</span>
         </button>
       </div>
     </header>

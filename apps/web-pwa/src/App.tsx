@@ -11,6 +11,7 @@ import {
   computeUkc,
   createSimulatedSingaporeFleet,
   evaluateAnchorWatch,
+  exportRouteToGpx,
   findTideExtremes,
   getVtisSector,
   haversineDistanceNm,
@@ -34,8 +35,21 @@ import { QuickRail } from './components/QuickRail';
 import { BottomDock, type DockTab } from './components/BottomDock';
 import { VesselCard } from './components/VesselCard';
 import { DisclaimerModal, WearableModal } from './components/SafetyModal';
+import { AccountModal } from './components/AccountModal';
 import { fetchSingaporeWeather } from './services/dataClient';
 import { connectLiveAisStream } from './services/aisClient';
+import {
+  deleteRouteFromCloud,
+  deleteWaypointFromCloud,
+  fetchSession,
+  saveRouteToCloud,
+  saveWaypointToCloud,
+  syncProfileToCloud,
+  type AuthUser,
+  type CloudUserBundle,
+  type SavedWaypoint,
+} from './services/authClient';
+import { playMarineAlarm } from './services/offlineCache';
 
 export default function App() {
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -43,8 +57,13 @@ export default function App() {
     () => localStorage.getItem('sg_nav_disclaimer_v1') === '1'
   );
   const [showWearableModal, setShowWearableModal] = useState(false);
+  const [showAccountModal, setShowAccountModal] = useState(false);
+  const [user, setUser] = useState<AuthUser | null>(null);
+
   const [theme, setTheme] = useState<DisplayTheme>('day');
-  const [activeTab, setActiveTab] = useState<DockTab>(null); // Closed by default = 95% clean chart!
+  const [courseUp, setCourseUp] = useState(false);
+  const [audioEnabled, setAudioEnabled] = useState(true);
+  const [activeTab, setActiveTab] = useState<DockTab>(null);
   const [online, setOnline] = useState(navigator.onLine);
 
   const [layers, setLayers] = useState<LayerVisibility>({
@@ -54,7 +73,7 @@ export default function App() {
     zones: true,
     landmarks: true,
     ais: true,
-    streams: false, // Off by default to reduce clutter; toggleable in Chart sheet
+    streams: false,
     wind: false,
     radar: false,
     lightning: true,
@@ -85,6 +104,7 @@ export default function App() {
     timestamp: Date.now(),
     source: 'simulated-fallback',
     windStations: [],
+    rainfallStations: [],
     lightningStrikes: [],
     forecast2h: 'Loading NEA Singapore weather...',
     forecast24h: '',
@@ -94,8 +114,30 @@ export default function App() {
   });
 
   const [activeRoute, setActiveRoute] = useState<PlannedRoute | null>(null);
+  const [savedRoutes, setSavedRoutes] = useState<PlannedRoute[]>(() => {
+    try {
+      return JSON.parse(localStorage.getItem('sg_nav_saved_routes') || '[]');
+    } catch {
+      return [];
+    }
+  });
+  const [savedWaypoints, setSavedWaypoints] = useState<SavedWaypoint[]>(() => {
+    try {
+      return JSON.parse(localStorage.getItem('sg_nav_saved_waypoints') || '[]');
+    } catch {
+      return [];
+    }
+  });
+
+  const [plotMode, setPlotMode] = useState<'none' | 'route' | 'waypoint'>('none');
+  const [customRoutePts, setCustomRoutePts] = useState<LatLng[]>([]);
   const [erblMode, setErblMode] = useState(false);
   const [erblPoints, setErblPoints] = useState<LatLng[]>([]);
+
+  const [recordingTrack, setRecordingTrack] = useState(false);
+  const [recordedTrack, setRecordedTrack] = useState<[number, number][]>([]);
+  const [recordedDistNm, setRecordedDistNm] = useState(0);
+
   const [anchor, setAnchor] = useState<AnchorWatchState>({
     active: false,
     anchorPos: null,
@@ -104,6 +146,50 @@ export default function App() {
     dragging: false,
   });
   const [mob, setMob] = useState<MobState>({ active: false, pos: null, triggeredAt: null });
+
+  const applyCloudBundle = (bundle: CloudUserBundle) => {
+    setUser(bundle.user);
+    if (bundle.profile) {
+      setProfile({
+        name: bundle.profile.vessel_name,
+        draftMeters: bundle.profile.draft_m,
+        airDraftMeters: bundle.profile.air_draft_m,
+        cruiseSpeedKnots: bundle.profile.cruise_speed_kn,
+        ukcMarginMeters: bundle.profile.ukc_margin_m,
+      });
+      setStationId(bundle.profile.preferred_station || 'tanjong-pagar');
+      setTheme(bundle.profile.theme || 'day');
+      if (bundle.profile.ais_api_key) {
+        setAisApiKey(bundle.profile.ais_api_key);
+      }
+    }
+    if (bundle.routes) setSavedRoutes(bundle.routes);
+    if (bundle.waypoints) setSavedWaypoints(bundle.waypoints);
+  };
+
+  // Restore cloud session on boot
+  useEffect(() => {
+    fetchSession().then((bundle) => {
+      if (bundle) applyCloudBundle(bundle);
+    });
+  }, []);
+
+  // Persist local copies & sync profile to Cloudflare D1 when logged in
+  useEffect(() => {
+    localStorage.setItem('sg_nav_saved_routes', JSON.stringify(savedRoutes));
+  }, [savedRoutes]);
+
+  useEffect(() => {
+    localStorage.setItem('sg_nav_saved_waypoints', JSON.stringify(savedWaypoints));
+  }, [savedWaypoints]);
+
+  useEffect(() => {
+    if (!user) return;
+    const t = window.setTimeout(() => {
+      syncProfileToCloud(profile, stationId, theme, aisApiKey).catch(() => {});
+    }, 800);
+    return () => window.clearTimeout(t);
+  }, [user, profile, stationId, theme, aisApiKey]);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -140,7 +226,17 @@ export default function App() {
       (pos) => {
         const { latitude, longitude, speed, heading } = pos.coords;
         if (latitude >= 1.08 && latitude <= 1.52 && longitude >= 103.5 && longitude <= 104.52) {
-          setOwnPos({ lat: latitude, lng: longitude });
+          const nextPos = { lat: latitude, lng: longitude };
+          setOwnPos((prev) => {
+            if (recordingTrack) {
+              const seg = haversineDistanceNm(prev, nextPos);
+              if (seg > 0.005) {
+                setRecordedDistNm((d) => d + seg);
+                setRecordedTrack((tr) => [...tr, [longitude, latitude]]);
+              }
+            }
+            return nextPos;
+          });
           if (speed !== null) setOwnSog(Number((speed * 1.94384).toFixed(1)));
           if (heading !== null && !Number.isNaN(heading)) setOwnCog(heading);
         }
@@ -149,7 +245,7 @@ export default function App() {
       { enableHighAccuracy: true, maximumAge: 5000 }
     );
     return () => navigator.geolocation.clearWatch(watchId);
-  }, []);
+  }, [recordingTrack]);
 
   // Live AISStream.io when user enters a free key, otherwise smooth Singapore Strait simulator
   useEffect(() => {
@@ -180,9 +276,15 @@ export default function App() {
 
   useEffect(() => {
     if (anchor.active) {
-      setAnchor((prev) => evaluateAnchorWatch(prev, ownPos));
+      setAnchor((prev) => {
+        const next = evaluateAnchorWatch(prev, ownPos);
+        if (next.dragging && !prev.dragging && audioEnabled) {
+          playMarineAlarm('danger');
+        }
+        return next;
+      });
     }
-  }, [ownPos, anchor.active]);
+  }, [ownPos, anchor.active, audioEnabled]);
 
   const activeTimeMs = baseTimeMs + offsetHours * 3600000;
   const tideInfo = useMemo(() => interpolateTideHeight(ownPos, activeTimeMs), [ownPos, activeTimeMs]);
@@ -245,6 +347,72 @@ export default function App() {
     setActiveRoute(computeAutoRoute(startNode, endNode, profile, tideInfo.heightMeters));
   };
 
+  const handleMapTap = (pt: LatLng) => {
+    if (erblMode) {
+      setErblPoints((prev) => (prev.length >= 2 ? [pt] : [...prev, pt]));
+      return;
+    }
+    if (plotMode === 'waypoint') {
+      const name = window.prompt('Name this Singapore waypoint (e.g. Lazarus Anchorage, Fishing Spot):', `Spot ${savedWaypoints.length + 1}`);
+      if (name) {
+        const wp: SavedWaypoint = {
+          id: `wp-${Date.now()}`,
+          name: name.trim(),
+          lat: pt.lat,
+          lng: pt.lng,
+          category: 'favorite',
+        };
+        setSavedWaypoints((prev) => [wp, ...prev]);
+        saveWaypointToCloud(wp).catch(() => {});
+      }
+      setPlotMode('none');
+      return;
+    }
+    if (plotMode === 'route') {
+      const nextPts = [...customRoutePts, pt];
+      setCustomRoutePts(nextPts);
+      let totalNm = 0;
+      for (let i = 1; i < nextPts.length; i++) {
+        totalNm += haversineDistanceNm(nextPts[i - 1], nextPts[i]);
+      }
+      setActiveRoute({
+        id: `custom-${Date.now()}`,
+        name: `Custom Route (${nextPts.length} WPTs)`,
+        waypoints: nextPts.map((p, idx) => ({ id: `cwp-${idx}`, name: `WP ${idx + 1}`, lat: p.lat, lng: p.lng })),
+        totalDistanceNm: Number(totalNm.toFixed(2)),
+        estimatedMinutes: Math.round((totalNm / Math.max(1, profile.cruiseSpeedKnots)) * 60),
+        minDepthMeters: effectiveDepth,
+        warnings: [],
+      });
+    }
+  };
+
+  const handleSaveActiveRoute = () => {
+    if (!activeRoute) return;
+    setSavedRoutes((prev) => [activeRoute, ...prev.filter((r) => r.id !== activeRoute.id)]);
+    saveRouteToCloud(activeRoute).catch(() => {});
+  };
+
+  const handleExportTrackGpx = () => {
+    if (recordedTrack.length < 2) return;
+    const gpx = exportRouteToGpx({
+      id: `track-${Date.now()}`,
+      name: `SG Trip Track (${recordedDistNm.toFixed(2)} NM)`,
+      waypoints: recordedTrack.map(([lng, lat], i) => ({ id: `t-${i}`, name: `PT ${i + 1}`, lat, lng })),
+      totalDistanceNm: Number(recordedDistNm.toFixed(2)),
+      estimatedMinutes: 0,
+      minDepthMeters: 0,
+      warnings: [],
+    });
+    const blob = new Blob([gpx], { type: 'application/gpx+xml' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `sg-navionics-track-${Date.now()}.gpx`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   const handleToggleAnchor = () => {
     setAnchor((prev) =>
       prev.active
@@ -254,9 +422,12 @@ export default function App() {
   };
 
   const handleToggleMob = () => {
-    setMob((prev) =>
-      prev.active ? { active: false, pos: null, triggeredAt: null } : { active: true, pos: ownPos, triggeredAt: Date.now() }
-    );
+    setMob((prev) => {
+      if (!prev.active && audioEnabled) playMarineAlarm('danger');
+      return prev.active
+        ? { active: false, pos: null, triggeredAt: null }
+        : { active: true, pos: ownPos, triggeredAt: Date.now() };
+    });
   };
 
   return (
@@ -276,7 +447,12 @@ export default function App() {
         mob={mob}
         erblMode={erblMode}
         erblPoints={erblPoints}
-        onErblClick={(pt) => setErblPoints((prev) => (prev.length >= 2 ? [pt] : [...prev, pt]))}
+        plotMode={plotMode}
+        savedWaypoints={savedWaypoints}
+        recordedTrack={recordedTrack}
+        courseUp={courseUp}
+        ownCog={ownCog}
+        onMapTap={handleMapTap}
         onSelectVessel={(v) => {
           setSelectedVessel(v);
           if (v) setActiveTab(null);
@@ -294,9 +470,10 @@ export default function App() {
         alertCount={alertCount}
         hasDangerAlert={dangerTargets.length > 0 || (anchor.active && anchor.dragging)}
         onOpenAlerts={() => setActiveTab('weather')}
+        user={user}
+        onOpenAccount={() => setShowAccountModal(true)}
       />
 
-      {/* Only show compact top pill during active MOB or ERBL measurement */}
       {mob.active && (
         <div className="active-mode-banner danger">
           <span>
@@ -308,19 +485,32 @@ export default function App() {
         </div>
       )}
 
-      {erblMode && !mob.active && (
+      {!mob.active && erblMode && (
         <div className="active-mode-banner info">
           <span>
             {erblPoints.length === 2
               ? `${haversineDistanceNm(erblPoints[0], erblPoints[1]).toFixed(2)} NM • ${Math.round(bearingDegrees(erblPoints[0], erblPoints[1]))}°T`
               : 'Tap 2 points to measure'}
           </span>
+          <button className="btn" style={{ padding: '2px 8px' }} onClick={() => { setErblMode(false); setErblPoints([]); }}>
+            Done
+          </button>
+        </div>
+      )}
+
+      {!mob.active && !erblMode && plotMode !== 'none' && (
+        <div className="active-mode-banner info">
+          <span>
+            {plotMode === 'waypoint'
+              ? 'Tap chart to drop a saved waypoint'
+              : `Tap chart to add route waypoints (${customRoutePts.length} pts${activeRoute ? ` • ${activeRoute.totalDistanceNm} NM` : ''})`}
+          </span>
           <button
             className="btn"
             style={{ padding: '2px 8px' }}
             onClick={() => {
-              setErblMode(false);
-              setErblPoints([]);
+              setPlotMode('none');
+              setCustomRoutePts([]);
             }}
           >
             Done
@@ -331,6 +521,8 @@ export default function App() {
       <QuickRail
         mobActive={mob.active}
         onToggleMob={handleToggleMob}
+        courseUp={courseUp}
+        onToggleCourseUp={() => setCourseUp((c) => !c)}
         onCenterGps={() => mapRef.current?.flyTo({ center: [ownPos.lng, ownPos.lat], zoom: 13 })}
         onZoomIn={() => mapRef.current?.zoomIn()}
         onZoomOut={() => mapRef.current?.zoomOut()}
@@ -361,15 +553,52 @@ export default function App() {
         profile={profile}
         onChangeProfile={setProfile}
         activeRoute={activeRoute}
+        savedRoutes={savedRoutes}
         onPlanRoute={handlePlanRoute}
-        onClearRoute={() => setActiveRoute(null)}
+        onSaveActiveRoute={handleSaveActiveRoute}
+        onLoadSavedRoute={(r) => setActiveRoute(r)}
+        onDeleteSavedRoute={(id) => {
+          setSavedRoutes((prev) => prev.filter((r) => r.id !== id));
+          deleteRouteFromCloud(id).catch(() => {});
+        }}
+        onClearRoute={() => {
+          setActiveRoute(null);
+          setCustomRoutePts([]);
+        }}
+        savedWaypoints={savedWaypoints}
+        onDeleteWaypoint={(id) => {
+          setSavedWaypoints((prev) => prev.filter((w) => w.id !== id));
+          deleteWaypointFromCloud(id).catch(() => {});
+        }}
+        onFlyToWaypoint={(wp) => mapRef.current?.flyTo({ center: [wp.lng, wp.lat], zoom: 14 })}
+        plotMode={plotMode}
+        onSetPlotMode={(m) => {
+          setErblMode(false);
+          setPlotMode(m);
+          if (m === 'route') setCustomRoutePts([]);
+        }}
         erblMode={erblMode}
         onToggleErbl={() => {
+          setPlotMode('none');
           setErblMode((m) => !m);
           setErblPoints([]);
         }}
         anchorActive={anchor.active}
         onToggleAnchor={handleToggleAnchor}
+        recordingTrack={recordingTrack}
+        recordedDistNm={recordedDistNm}
+        onToggleRecording={() => {
+          setRecordingTrack((r) => {
+            if (!r) {
+              setRecordedTrack([[ownPos.lng, ownPos.lat]]);
+              setRecordedDistNm(0);
+            }
+            return !r;
+          });
+        }}
+        onExportTrackGpx={handleExportTrackGpx}
+        audioEnabled={audioEnabled}
+        onToggleAudio={() => setAudioEnabled((a) => !a)}
         vtisSector={vtis.sector}
         vtisVhf={vtis.vhf}
         vesselCount={vessels.length}
@@ -385,6 +614,16 @@ export default function App() {
 
       {!acceptedSafety && <DisclaimerModal onAccept={handleAcceptSafety} />}
       {showWearableModal && <WearableModal packet={wearablePacket} onClose={() => setShowWearableModal(false)} />}
+      {showAccountModal && (
+        <AccountModal
+          user={user}
+          savedRouteCount={savedRoutes.length}
+          savedWaypointCount={savedWaypoints.length}
+          onAuthSuccess={applyCloudBundle}
+          onLogout={() => setUser(null)}
+          onClose={() => setShowAccountModal(false)}
+        />
+      )}
     </div>
   );
 }

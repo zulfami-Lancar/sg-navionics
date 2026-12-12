@@ -1,0 +1,55 @@
+# Changelog
+
+All notable changes to **SG-Navionics** are documented in this file.  
+This project adheres to [Semantic Versioning](https://semver.org/).
+
+---
+
+## [1.0.0] — 2026-12-12
+### Added
+- **Mariner Account System & Cloud Sync (Cloudflare D1 — APAC/Singapore):**
+  - Free-tier Cloudflare D1 SQLite database (`sg-navionics-db`) storing users, vessel profiles, saved routes, and personal waypoints.
+  - Secure **PBKDF2-SHA256** password hashing (100,000 iterations + per-user random salt) and **HMAC-SHA256** signed JWT sessions (`POST /api/auth/register`, `POST /api/auth/login`, `GET /api/auth/me`).
+  - Automatic cloud sync (`PUT /api/user/profile`, `/api/user/routes`, `/api/user/waypoints`) with offline `localStorage` fallback.
+  - Clean `Sign In / Account` modal ([AccountModal.tsx](apps/web-pwa/src/components/AccountModal.tsx)).
+- **Directional Wind & Tidal Stream Arrows:**
+  - Replaced static wind/current markers with rotated SDF directional arrows + knot speed labels (`wind-arrows`, `tidal-streams-arrows`).
+- **Tap-to-Plot Custom Routes & Personal Saved Waypoints:**
+  - Tap directly on the Singapore sea chart to build multi-leg custom routes or drop personal bookmarked spots (anchorages, fishing spots, hazards) synced to your account.
+  - Saved Routes & Saved Waypoints managers with 1-tap load, fly-to, delete, and GPX export.
+- **Course-Up / North-Up Helm Orientation Toggle:**
+  - 1-tap compass button on the right rail rotating the chart smoothly to vessel heading/COG.
+- **Live GPS Trip / Track Recorder:**
+  - Record live GPS tracks with distance (NM) readout, bright emerald track overlay on the chart, and GPX export.
+- **1-Tap Offline Singapore Chart Pre-Downloader:**
+  - Pre-caches Zoom 10–12 Singapore Strait OpenSeaMap seamark tiles into browser Cache Storage before heading offshore ([offlineCache.ts](apps/web-pwa/src/services/offlineCache.ts)).
+- **Audio & Vibration Marine Alarms:**
+  - Web Audio API marine alarm + haptic vibration on MOB trigger and Anchor Drag breach (toggleable mute in `Tools`).
+
+---
+
+## [0.3.0] — 2026-12-12 (Cycle 2)
+### Added
+- **Directional AIS Ship Silhouettes & 5-Min COG Vectors:** Rotated SDF ship triangles color-coded by vessel class and CPA risk, plus zoom-adaptive vessel names (`minzoom: 12.2`).
+- **Optional Live AISStream.io Integration:** Plug in a free AISStream.io API key in `Tools` to stream 100% live real-world vessels in Singapore Strait.
+- **Tide-Adjusted Spot Water Depth Soundings:** Curated Singapore spot soundings (`SOUNDINGS_GEOJSON`) that dynamically update with the 72-hour tide slider and highlight shallow hazards in red.
+- **Interactive Maritime Zone Popups:** Tap TSS lanes, fairways, MPA anchorages, Sisters' Islands Marine Park, or Pulau Sudong live-firing zone for details.
+- **Live NEA 5-Minute Rainfall Intensity Cells:** Edge-cached NEA `data.gov.sg` rainfall stations rendered as color-coded precipitation cells on the chart.
+
+---
+
+## [0.2.0] — 2026-12-12 (Cycle 1)
+### Changed
+- **Pure Nautical Vector Basemap (Zero Mainland Clutter):** Replaced noisy OSM street tiles with a custom OpenFreeMap vector nautical style rendering flat landmass polygons (zero mainland roads, buildings, or inland labels) + crisp coastlines + OpenSeaMap seamarks.
+- **Mobile-First Minimalist UI/UX Redesign:** Replaced the always-open sidebar and heavy bottom bar with a slim single-row top pill and a 4-tab mobile bottom dock (`Chart`, `Tides`, `Weather`, `Tools`) with dismissible bottom sheets.
+- Wired the PWA directly to the live Cloudflare Worker edge weather API (`sg-navionics-edge.bmzulfami2014.workers.dev`).
+
+---
+
+## [0.1.0] — 2026-12-12 (Initial Prototype)
+### Added
+- Monorepo architecture (`packages/core`, `packages/sg-geodata`, `apps/web-pwa`, `apps/edge-worker`).
+- Offline harmonic tide engine for 6 Singapore primary reference stations (Tanjong Pagar, Raffles Lighthouse, Sultan Shoal, Tuas, Changi, Sembawang).
+- Draft-aware Constrained A* maritime auto-router + GPX export.
+- CPA/TCPA collision risk engine, ERBL range & bearing ruler, Anchor Drag Watch, one-tap Man Overboard (MOB), MPA Port Marine Notices, and `<512B` Wearable BLE telemetry packet builder.
+- Project documentation: [PROPOSAL.md](PROPOSAL.md), [TECHNICAL_PAPER.md](TECHNICAL_PAPER.md), and [DESIGN_PLAN.md](DESIGN_PLAN.md).

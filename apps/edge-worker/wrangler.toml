@@ -2,5 +2,12 @@ name = "sg-navionics-edge"
 main = "src/index.ts"
 compatibility_date = "2024-12-01"
 
-# Free tier Cloudflare Workers — no paid bindings required.
-# Optional: set DATA_GOV_SG_API_KEY via `wrangler secret put DATA_GOV_SG_API_KEY`
+[[d1_databases]]
+binding = "DB"
+database_name = "sg-navionics-db"
+database_id = "d590af8c-de4e-46a7-ab20-57f8b4752910"
+
+# Free tier Cloudflare Workers + D1 (APAC region)
+# Optional secrets:
+#   wrangler secret put JWT_SECRET
+#   wrangler secret put DATA_GOV_SG_API_KEY
