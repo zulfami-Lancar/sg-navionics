@@ -380,10 +380,58 @@ export const LANDMARKS_GEOJSON = {
       properties: { name: 'Changi Sailing Club', kind: 'marina', vhf: 'VHF Ch 77' },
       geometry: { type: 'Point' as const, coordinates: [103.9800, 1.3915] },
     },
+    // Popular Singapore Boating Islands
+    {
+      type: 'Feature' as const,
+      properties: { name: "Lazarus / St. John's Island Lagoon", kind: 'island', vhf: 'Popular Anchorage (Depth 4–8m)' },
+      geometry: { type: 'Point' as const, coordinates: [103.8545, 1.2242] },
+    },
+    {
+      type: 'Feature' as const,
+      properties: { name: 'Kusu Island', kind: 'island', vhf: 'Southern Islands Ferry Jetty' },
+      geometry: { type: 'Point' as const, coordinates: [103.8608, 1.2226] },
+    },
+    {
+      type: 'Feature' as const,
+      properties: { name: 'Pulau Hantu', kind: 'island', vhf: 'Diving & Reef Lagoon — Watch Shallows' },
+      geometry: { type: 'Point' as const, coordinates: [103.7475, 1.2268] },
+    },
+    {
+      type: 'Feature' as const,
+      properties: { name: 'Pulau Ubin (Jelutong Jetty)', kind: 'island', vhf: 'East Johor Strait — Watch Bumboats' },
+      geometry: { type: 'Point' as const, coordinates: [103.9695, 1.4040] },
+    },
   ],
 };
 
-/** Representative Singapore Waters Spot Water Depth Soundings (Chart Datum meters) */
+/** STRAITREP VTIS Sector Divider Lines (West Ch 73 | Central Ch 14 | East Ch 10) */
+export const VTIS_SECTORS_GEOJSON = {
+  type: 'FeatureCollection' as const,
+  features: [
+    {
+      type: 'Feature' as const,
+      properties: { name: 'VTIS West (Ch 73) / Central (Ch 14) Boundary' },
+      geometry: {
+        type: 'LineString' as const,
+        coordinates: [
+          [103.75, 1.12],
+          [103.75, 1.30],
+        ],
+      },
+    },
+    {
+      type: 'Feature' as const,
+      properties: { name: 'VTIS Central (Ch 14) / East (Ch 10) Boundary' },
+      geometry: {
+        type: 'LineString' as const,
+        coordinates: [
+          [103.95, 1.18],
+          [103.95, 1.36],
+        ],
+      },
+    },
+  ],
+};
 export const SOUNDINGS_GEOJSON = {
   type: 'FeatureCollection' as const,
   features: [

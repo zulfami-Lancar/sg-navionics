@@ -9,8 +9,12 @@ import {
   HardDriveDownload,
   Layers,
   MapPin,
+  Navigation,
+  Play,
   Ruler,
   Save,
+  Search,
+  Square,
   Trash2,
   Volume2,
   VolumeX,
@@ -31,7 +35,7 @@ import {
   type VesselProfile,
   type WeatherSnapshot,
 } from '@sg-navionics/core';
-import { PORT_MARINE_NOTICES } from '@sg-navionics/sg-geodata';
+import { LANDMARKS_GEOJSON, PORT_MARINE_NOTICES } from '@sg-navionics/sg-geodata';
 import type { LayerVisibility } from './NavChart';
 import type { SavedWaypoint } from '../services/authClient';
 import { precacheSingaporeCharts } from '../services/offlineCache';
@@ -52,6 +56,11 @@ interface BottomDockProps {
   profile: VesselProfile;
   onChangeProfile: (p: VesselProfile) => void;
   activeRoute: PlannedRoute | null;
+  navigating: boolean;
+  onToggleNavigate: () => void;
+  demoUnderway: boolean;
+  onToggleDemoUnderway: () => void;
+  onFlyToLocation: (lat: number, lng: number) => void;
   savedRoutes: PlannedRoute[];
   onPlanRoute: (startId: string, endId: string) => void;
   onSaveActiveRoute: () => void;
@@ -97,6 +106,11 @@ export const BottomDock: React.FC<BottomDockProps> = ({
   profile,
   onChangeProfile,
   activeRoute,
+  navigating,
+  onToggleNavigate,
+  demoUnderway,
+  onToggleDemoUnderway,
+  onFlyToLocation,
   savedRoutes,
   onPlanRoute,
   onSaveActiveRoute,
@@ -131,6 +145,29 @@ export const BottomDock: React.FC<BottomDockProps> = ({
   const [endId, setEndId] = useState('raffles-lh');
   const [keyDraft, setKeyDraft] = useState(aisApiKey);
   const [cacheProgress, setCacheProgress] = useState<string>('');
+  const [searchQuery, setSearchQuery] = useState('');
+
+  const searchResults = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return [];
+    const items: Array<{ name: string; sub: string; lat: number; lng: number }> = [];
+    for (const f of LANDMARKS_GEOJSON.features) {
+      if (f.properties.name.toLowerCase().includes(q)) {
+        items.push({
+          name: f.properties.name,
+          sub: f.properties.kind.toUpperCase(),
+          lat: f.geometry.coordinates[1],
+          lng: f.geometry.coordinates[0],
+        });
+      }
+    }
+    for (const wp of savedWaypoints) {
+      if (wp.name.toLowerCase().includes(q)) {
+        items.push({ name: `★ ${wp.name}`, sub: 'SAVED', lat: wp.lat, lng: wp.lng });
+      }
+    }
+    return items.slice(0, 6);
+  }, [searchQuery, savedWaypoints]);
 
   const station = SINGAPORE_TIDE_STATIONS.find((s) => s.id === stationId) ?? SINGAPORE_TIDE_STATIONS[0];
   const activeTimeMs = baseTimeMs + offsetHours * 3600000;
@@ -205,6 +242,39 @@ export const BottomDock: React.FC<BottomDockProps> = ({
           <div className="sheet-body">
             {activeTab === 'chart' && (
               <>
+                <div style={{ position: 'relative' }}>
+                  <input
+                    className="input-field"
+                    style={{ marginTop: 0, paddingLeft: 30 }}
+                    placeholder="Search Singapore islands, marinas, lighthouses..."
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                  />
+                  <Search
+                    size={14}
+                    style={{ position: 'absolute', left: 10, top: 11, color: 'var(--text-muted)' }}
+                  />
+                </div>
+                {searchResults.length > 0 && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                    {searchResults.map((item, idx) => (
+                      <button
+                        key={idx}
+                        className="toggle-item"
+                        style={{ background: 'rgba(56,189,248,0.08)', textAlign: 'left' }}
+                        onClick={() => {
+                          onFlyToLocation(item.lat, item.lng);
+                          setSearchQuery('');
+                          onSelectTab(null);
+                        }}
+                      >
+                        <span>{item.name}</span>
+                        <span style={{ fontSize: 10, color: 'var(--accent)', fontWeight: 700 }}>{item.sub}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+
                 <div className="section-label">Nautical Layers</div>
                 <label className="toggle-item">
                   <span>OpenSeaMap Buoys & Seamarks</span>
@@ -249,6 +319,18 @@ export const BottomDock: React.FC<BottomDockProps> = ({
                     }}
                   />
                 </label>
+
+                <div className="section-label" style={{ marginTop: 4 }}>Chart Legend</div>
+                <div className="card-subtle" style={{ fontSize: 11 }}>
+                  <div className="kv-grid">
+                    <span><strong style={{ color: '#16a34a' }}>━ ━</strong> TSS Eastbound</span>
+                    <span><strong style={{ color: '#d97706' }}>━ ━</strong> TSS Westbound</span>
+                    <span><strong style={{ color: '#0284c7' }}>┄┄</strong> Port Fairway</span>
+                    <span><strong style={{ color: '#9333ea' }}>▢</strong> MPA Anchorage</span>
+                    <span><strong style={{ color: '#dc2626' }}>▢</strong> Live-Firing Zone</span>
+                    <span><strong style={{ color: '#dc2626' }}>3.1</strong> Shallow UKC Warn</span>
+                  </div>
+                </div>
               </>
             )}
 
@@ -488,11 +570,21 @@ export const BottomDock: React.FC<BottomDockProps> = ({
                       {activeRoute.minDepthMeters}m
                     </div>
                     <div style={{ display: 'flex', gap: 6 }}>
-                      <button className="btn primary" style={{ flex: 1 }} onClick={onSaveActiveRoute}>
-                        <Save size={12} /> Save Route
+                      <button
+                        className={`btn ${navigating ? 'danger' : 'primary'}`}
+                        style={{ flex: 1 }}
+                        onClick={() => {
+                          onToggleNavigate();
+                          if (!navigating) onSelectTab(null);
+                        }}
+                      >
+                        <Navigation size={12} /> {navigating ? 'Stop Nav' : 'Start Nav'}
                       </button>
-                      <button className="btn" onClick={handleDownloadGpx}>
-                        <Download size={12} /> GPX
+                      <button className="btn" onClick={onSaveActiveRoute} title="Save Route">
+                        <Save size={12} />
+                      </button>
+                      <button className="btn" onClick={handleDownloadGpx} title="Export GPX">
+                        <Download size={12} />
                       </button>
                     </div>
                   </div>
@@ -555,12 +647,20 @@ export const BottomDock: React.FC<BottomDockProps> = ({
                   className="time-slider"
                 />
 
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
-                  <button className="btn" onClick={handlePrecache}>
-                    <HardDriveDownload size={13} /> Offline Charts
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 6 }}>
+                  <button
+                    className={`btn ${demoUnderway ? 'primary' : ''}`}
+                    style={{ fontSize: 11, padding: '7px 4px' }}
+                    onClick={onToggleDemoUnderway}
+                    title="Simulate moving vessel on chart to test Nav, Course-Up & Track"
+                  >
+                    {demoUnderway ? <Square size={12} /> : <Play size={12} />} Demo Sim
                   </button>
-                  <button className="btn" onClick={onOpenWearable}>
-                    <Watch size={13} /> Watch BLE
+                  <button className="btn" style={{ fontSize: 11, padding: '7px 4px' }} onClick={handlePrecache}>
+                    <HardDriveDownload size={12} /> Offline
+                  </button>
+                  <button className="btn" style={{ fontSize: 11, padding: '7px 4px' }} onClick={onOpenWearable}>
+                    <Watch size={12} /> Watch
                   </button>
                 </div>
                 {cacheProgress && <div style={{ fontSize: 11, color: 'var(--accent)' }}>{cacheProgress}</div>}

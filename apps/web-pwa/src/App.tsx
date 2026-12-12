@@ -137,6 +137,9 @@ export default function App() {
   const [recordingTrack, setRecordingTrack] = useState(false);
   const [recordedTrack, setRecordedTrack] = useState<[number, number][]>([]);
   const [recordedDistNm, setRecordedDistNm] = useState(0);
+  const [navigating, setNavigating] = useState(false);
+  const [activeWpIdx, setActiveWpIdx] = useState(1);
+  const [demoUnderway, setDemoUnderway] = useState(false);
 
   const [anchor, setAnchor] = useState<AnchorWatchState>({
     active: false,
@@ -285,6 +288,65 @@ export default function App() {
       });
     }
   }, [ownPos, anchor.active, audioEnabled]);
+
+  // Optional on-land Demo Underway simulator so users can test live Turn-by-Turn Nav, Course-Up & Track Recording
+  useEffect(() => {
+    if (!demoUnderway) return;
+    const id = window.setInterval(() => {
+      setOwnPos((prev) => {
+        const target =
+          navigating && activeRoute && activeRoute.waypoints[activeWpIdx]
+            ? activeRoute.waypoints[activeWpIdx]
+            : null;
+        const headingDeg = target ? bearingDegrees(prev, target) : ownCog;
+        const speedKn = Math.max(4, profile.cruiseSpeedKnots);
+        const distNm = speedKn / 3600; // 1 second step (accelerated 4x for responsive demo)
+        const stepNm = distNm * 4;
+        const rad = (headingDeg * Math.PI) / 180;
+        const nextPos = {
+          lat: prev.lat + (stepNm * Math.cos(rad)) / 60,
+          lng: prev.lng + (stepNm * Math.sin(rad)) / (60 * Math.cos((prev.lat * Math.PI) / 180)),
+        };
+
+        setOwnCog(headingDeg);
+        setOwnSog(speedKn);
+
+        if (recordingTrack) {
+          setRecordedDistNm((d) => d + stepNm);
+          setRecordedTrack((tr) => [...tr, [nextPos.lng, nextPos.lat]]);
+        }
+
+        if (target && haversineDistanceNm(nextPos, target) < 0.15) {
+          if (activeRoute && activeWpIdx < activeRoute.waypoints.length - 1) {
+            setActiveWpIdx((i) => i + 1);
+          } else {
+            setNavigating(false);
+            setDemoUnderway(false);
+          }
+        }
+        return nextPos;
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [demoUnderway, navigating, activeRoute, activeWpIdx, ownCog, profile.cruiseSpeedKnots, recordingTrack]);
+
+  // Auto-advance active waypoint on real GPS too
+  useEffect(() => {
+    if (!navigating || !activeRoute) return;
+    const target = activeRoute.waypoints[activeWpIdx];
+    if (target && haversineDistanceNm(ownPos, target) < 0.15) {
+      if (activeWpIdx < activeRoute.waypoints.length - 1) {
+        setActiveWpIdx((i) => i + 1);
+      } else {
+        setNavigating(false);
+      }
+    }
+  }, [ownPos, navigating, activeRoute, activeWpIdx]);
+
+  const nextWaypoint =
+    navigating && activeRoute && activeRoute.waypoints[activeWpIdx]
+      ? activeRoute.waypoints[activeWpIdx]
+      : null;
 
   const activeTimeMs = baseTimeMs + offsetHours * 3600000;
   const tideInfo = useMemo(() => interpolateTideHeight(ownPos, activeTimeMs), [ownPos, activeTimeMs]);
@@ -450,6 +512,7 @@ export default function App() {
         plotMode={plotMode}
         savedWaypoints={savedWaypoints}
         recordedTrack={recordedTrack}
+        nextWaypoint={nextWaypoint}
         courseUp={courseUp}
         ownCog={ownCog}
         onMapTap={handleMapTap}
@@ -518,6 +581,19 @@ export default function App() {
         </div>
       )}
 
+      {!mob.active && !erblMode && plotMode === 'none' && nextWaypoint && (
+        <div className="active-mode-banner info">
+          <span>
+            🧭 {nextWaypoint.name}: {String(Math.round(bearingDegrees(ownPos, nextWaypoint))).padStart(3, '0')}°T •{' '}
+            {haversineDistanceNm(ownPos, nextWaypoint).toFixed(2)} NM •{' '}
+            {Math.round((haversineDistanceNm(ownPos, nextWaypoint) / Math.max(1, ownSog)) * 60)} min
+          </span>
+          <button className="btn" style={{ padding: '2px 8px' }} onClick={() => setNavigating(false)}>
+            Stop
+          </button>
+        </div>
+      )}
+
       <QuickRail
         mobActive={mob.active}
         onToggleMob={handleToggleMob}
@@ -553,6 +629,16 @@ export default function App() {
         profile={profile}
         onChangeProfile={setProfile}
         activeRoute={activeRoute}
+        navigating={navigating}
+        onToggleNavigate={() => {
+          setNavigating((n) => {
+            if (!n) setActiveWpIdx(1);
+            return !n;
+          });
+        }}
+        demoUnderway={demoUnderway}
+        onToggleDemoUnderway={() => setDemoUnderway((d) => !d)}
+        onFlyToLocation={(lat, lng) => mapRef.current?.flyTo({ center: [lng, lat], zoom: 13.8 })}
         savedRoutes={savedRoutes}
         onPlanRoute={handlePlanRoute}
         onSaveActiveRoute={handleSaveActiveRoute}
@@ -563,6 +649,7 @@ export default function App() {
         }}
         onClearRoute={() => {
           setActiveRoute(null);
+          setNavigating(false);
           setCustomRoutePts([]);
         }}
         savedWaypoints={savedWaypoints}

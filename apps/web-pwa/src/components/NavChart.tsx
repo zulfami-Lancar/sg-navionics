@@ -21,6 +21,7 @@ import {
   SINGAPORE_CENTER,
   SOUNDINGS_GEOJSON,
   TSS_GEOJSON,
+  VTIS_SECTORS_GEOJSON,
   ZONES_GEOJSON,
 } from '@sg-navionics/sg-geodata';
 
@@ -57,6 +58,7 @@ interface NavChartProps {
   plotMode: 'none' | 'route' | 'waypoint';
   savedWaypoints: SavedWaypoint[];
   recordedTrack: [number, number][];
+  nextWaypoint: LatLng | null;
   courseUp: boolean;
   ownCog: number;
   onMapTap: (pt: LatLng) => void;
@@ -175,6 +177,7 @@ export const NavChart: React.FC<NavChartProps> = ({
   plotMode,
   savedWaypoints,
   recordedTrack,
+  nextWaypoint,
   courseUp,
   ownCog,
   onMapTap,
@@ -381,6 +384,20 @@ export const NavChart: React.FC<NavChartProps> = ({
         },
       });
 
+      // STRAITREP VTIS Sector Divider Lines
+      map.addSource('vtis-sectors', { type: 'geojson', data: VTIS_SECTORS_GEOJSON as GeoJSON.FeatureCollection });
+      map.addLayer({
+        id: 'vtis-sectors-line',
+        type: 'line',
+        source: 'vtis-sectors',
+        paint: {
+          'line-color': '#64748b',
+          'line-width': 1.2,
+          'line-dasharray': [6, 6],
+          'line-opacity': 0.55,
+        },
+      });
+
       // 5. Lighthouses, Buoys & Marinas
       map.addSource('landmarks', { type: 'geojson', data: LANDMARKS_GEOJSON as GeoJSON.FeatureCollection });
       map.addLayer({
@@ -398,6 +415,7 @@ export const NavChart: React.FC<NavChartProps> = ({
             'buoy-safe', '#ffffff',
             'buoy-cardinal', '#eab308',
             'marina', '#0284c7',
+            'island', '#14b8a6',
             '#cbd5e1',
           ],
           'circle-stroke-width': 1.8,
@@ -500,6 +518,15 @@ export const NavChart: React.FC<NavChartProps> = ({
         type: 'line',
         source: 'active-route',
         paint: { 'line-color': '#e11d48', 'line-width': 3.5 },
+      });
+
+      // Active Next-Waypoint Guidance Bearing Line
+      map.addSource('nav-leg', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+      map.addLayer({
+        id: 'nav-leg-line',
+        type: 'line',
+        source: 'nav-leg',
+        paint: { 'line-color': '#ec4899', 'line-width': 2.5, 'line-dasharray': [3, 3] },
       });
 
       map.addSource('recorded-track', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
@@ -783,6 +810,7 @@ export const NavChart: React.FC<NavChartProps> = ({
     setVis('tss-sep-fill', layers.tss);
     setVis('tss-lanes', layers.tss);
     setVis('fairway-lines', layers.tss);
+    setVis('vtis-sectors-line', layers.tss);
     setVis('zones-fill', layers.zones);
     setVis('zones-outline', layers.zones);
     setVis('landmarks-circle', layers.landmarks);
@@ -948,6 +976,25 @@ export const NavChart: React.FC<NavChartProps> = ({
           : [],
     });
 
+    setData('nav-leg', {
+      type: 'FeatureCollection',
+      features: nextWaypoint
+        ? [
+            {
+              type: 'Feature',
+              properties: {},
+              geometry: {
+                type: 'LineString',
+                coordinates: [
+                  [ownPos.lng, ownPos.lat],
+                  [nextWaypoint.lng, nextWaypoint.lat],
+                ],
+              },
+            },
+          ]
+        : [],
+    });
+
     setData('lightning', {
       type: 'FeatureCollection',
       features: weather.lightningStrikes.map((l) => ({
@@ -1006,7 +1053,7 @@ export const NavChart: React.FC<NavChartProps> = ({
             ]
           : [],
     });
-  }, [vessels, cpaMap, ownPos, streams, weather, activeRoute, anchor, mob, erblPoints, savedWaypoints, recordedTrack, mapRefOut]);
+  }, [vessels, cpaMap, ownPos, streams, weather, activeRoute, anchor, mob, erblPoints, savedWaypoints, recordedTrack, nextWaypoint, mapRefOut]);
 
   // Smoothly rotate chart for Course-Up vs North-Up helm orientation
   useEffect(() => {

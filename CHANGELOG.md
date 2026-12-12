@@ -5,6 +5,19 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.1.0] — 2026-12-12
+### Added
+- **Active Turn-by-Turn Helm Navigation Mode:** Tap **Start Nav** on any planned or custom route to activate live next-waypoint guidance (Bearing °T, Distance NM, ETA min), a dashed bearing leg line on the chart, and automatic waypoint advance within `0.15 NM`.
+- **On-Land Demo Underway Simulator (`Demo Sim`):** Test live Turn-by-Turn Navigation, Course-Up chart rotation, Live Trip Track Recording, Anchor Drag Alarm, and CPA/TCPA collision alerts right from shore.
+- **Quick Singapore Marine Search & Chart Symbology Legend:** Search Singapore lighthouses, marinas, islands (Lazarus, St. John's, Kusu, Pulau Hantu, Pulau Ubin), and saved waypoints inside the `Chart` sheet with 1-tap fly-to, plus a clean chart legend.
+- **STRAITREP VTIS Sector Divider Lines:** Visual boundaries separating VTIS West (Ch 73), Central (Ch 14), and East (Ch 10) across Singapore Strait.
+- **Phase 2 Mobile Packaging Prep:** Added [capacitor.config.ts](apps/web-pwa/capacitor.config.ts) (`sg.navionics.app`) ready for Android & iOS builds.
+
+### Changed
+- **Vite Code-Splitting Optimization:** Split `maplibre-gl`, `react`, and `lucide-react` into separate cached vendor chunks for faster mobile PWA startup.
+
+---
+
 ## [1.0.0] — 2026-12-12
 ### Added
 - **Mariner Account System & Cloud Sync (Cloudflare D1 — APAC/Singapore):**
