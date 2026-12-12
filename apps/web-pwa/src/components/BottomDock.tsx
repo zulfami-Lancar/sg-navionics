@@ -1,0 +1,435 @@
+import React, { useMemo, useState } from 'react';
+import {
+  Anchor,
+  CloudRain,
+  Compass,
+  Download,
+  Layers,
+  Ruler,
+  Watch,
+  Waves,
+  Wind,
+  X,
+  Zap,
+} from 'lucide-react';
+import {
+  computeTideCurve,
+  computeTideHeight,
+  exportRouteToGpx,
+  findTideExtremes,
+  SINGAPORE_NAV_GRAPH,
+  SINGAPORE_TIDE_STATIONS,
+  type PlannedRoute,
+  type VesselProfile,
+  type WeatherSnapshot,
+} from '@sg-navionics/core';
+import { PORT_MARINE_NOTICES } from '@sg-navionics/sg-geodata';
+import type { LayerVisibility } from './NavChart';
+
+export type DockTab = 'chart' | 'tides' | 'weather' | 'tools' | null;
+
+interface BottomDockProps {
+  activeTab: DockTab;
+  onSelectTab: (tab: DockTab) => void;
+  layers: LayerVisibility;
+  onToggleLayer: (key: keyof LayerVisibility) => void;
+  stationId: string;
+  onChangeStation: (id: string) => void;
+  offsetHours: number;
+  onChangeOffsetHours: (h: number) => void;
+  baseTimeMs: number;
+  weather: WeatherSnapshot;
+  profile: VesselProfile;
+  onChangeProfile: (p: VesselProfile) => void;
+  activeRoute: PlannedRoute | null;
+  onPlanRoute: (startId: string, endId: string) => void;
+  onClearRoute: () => void;
+  erblMode: boolean;
+  onToggleErbl: () => void;
+  anchorActive: boolean;
+  onToggleAnchor: () => void;
+  vtisSector: string;
+  vtisVhf: string;
+  vesselCount: number;
+  dangerCount: number;
+  onOpenWearable: () => void;
+}
+
+export const BottomDock: React.FC<BottomDockProps> = ({
+  activeTab,
+  onSelectTab,
+  layers,
+  onToggleLayer,
+  stationId,
+  onChangeStation,
+  offsetHours,
+  onChangeOffsetHours,
+  baseTimeMs,
+  weather,
+  profile,
+  onChangeProfile,
+  activeRoute,
+  onPlanRoute,
+  onClearRoute,
+  erblMode,
+  onToggleErbl,
+  anchorActive,
+  onToggleAnchor,
+  vtisSector,
+  vtisVhf,
+  vesselCount,
+  dangerCount,
+  onOpenWearable,
+}) => {
+  const [startId, setStartId] = useState('one15');
+  const [endId, setEndId] = useState('raffles-lh');
+
+  const station = SINGAPORE_TIDE_STATIONS.find((s) => s.id === stationId) ?? SINGAPORE_TIDE_STATIONS[0];
+  const activeTimeMs = baseTimeMs + offsetHours * 3600000;
+
+  const { curve, extremes, currentHeight } = useMemo(() => {
+    const c = computeTideCurve(station, baseTimeMs, 72, 60);
+    const e = findTideExtremes(station, activeTimeMs, 14);
+    const h = computeTideHeight(station, activeTimeMs);
+    return { curve: c, extremes: e, currentHeight: h };
+  }, [station, baseTimeMs, activeTimeMs]);
+
+  const svgPath = useMemo(() => {
+    const w = 380;
+    const h = 48;
+    const maxH = 3.5;
+    return curve
+      .map((pt, idx) => {
+        const x = (idx / Math.max(1, curve.length - 1)) * w;
+        const y = h - (pt.heightMeters / maxH) * (h - 6) - 3;
+        return `${idx === 0 ? 'M' : 'L'} ${x.toFixed(1)} ${y.toFixed(1)}`;
+      })
+      .join(' ');
+  }, [curve]);
+
+  const toggleTab = (tab: Exclude<DockTab, null>) => {
+    onSelectTab(activeTab === tab ? null : tab);
+  };
+
+  const handleDownloadGpx = () => {
+    if (!activeRoute) return;
+    const gpx = exportRouteToGpx(activeRoute);
+    const blob = new Blob([gpx], { type: 'application/gpx+xml' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${activeRoute.name.replace(/[^a-z0-9]+/gi, '_').toLowerCase()}.gpx`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const formattedTime = new Date(activeTimeMs).toLocaleString('en-SG', {
+    weekday: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  });
+
+  return (
+    <>
+      {activeTab && (
+        <section className="sheet-panel">
+          <div className="sheet-header">
+            <span>
+              {activeTab === 'chart' && 'Chart Layers'}
+              {activeTab === 'tides' && 'Singapore Tides & Currents'}
+              {activeTab === 'weather' && 'NEA Weather & Alerts'}
+              {activeTab === 'tools' && 'Route, Safety & Vessel'}
+            </span>
+            <button className="btn" style={{ padding: '4px 6px' }} onClick={() => onSelectTab(null)}>
+              <X size={15} />
+            </button>
+          </div>
+
+          <div className="sheet-body">
+            {activeTab === 'chart' && (
+              <>
+                <div className="section-label">Nautical Layers</div>
+                <label className="toggle-item">
+                  <span>OpenSeaMap Buoys & Seamarks</span>
+                  <input type="checkbox" checked={layers.openseamap} onChange={() => onToggleLayer('openseamap')} />
+                </label>
+                <label className="toggle-item">
+                  <span>Water Depth & Safety Shading</span>
+                  <input type="checkbox" checked={layers.bathymetry} onChange={() => onToggleLayer('bathymetry')} />
+                </label>
+                <label className="toggle-item">
+                  <span>Sea Lanes (TSS & Fairways)</span>
+                  <input type="checkbox" checked={layers.tss} onChange={() => onToggleLayer('tss')} />
+                </label>
+                <label className="toggle-item">
+                  <span>Anchorages & Prohibited Zones</span>
+                  <input type="checkbox" checked={layers.zones} onChange={() => onToggleLayer('zones')} />
+                </label>
+                <label className="toggle-item">
+                  <span>Lighthouses, Buoys & Marinas</span>
+                  <input type="checkbox" checked={layers.landmarks} onChange={() => onToggleLayer('landmarks')} />
+                </label>
+
+                <div className="section-label" style={{ marginTop: 4 }}>Live Traffic & Weather</div>
+                <label className="toggle-item">
+                  <span>AIS Vessels ({vesselCount})</span>
+                  <input type="checkbox" checked={layers.ais} onChange={() => onToggleLayer('ais')} />
+                </label>
+                <label className="toggle-item">
+                  <span>Tidal Streams</span>
+                  <input type="checkbox" checked={layers.streams} onChange={() => onToggleLayer('streams')} />
+                </label>
+                <label className="toggle-item">
+                  <span>Rain Radar & Wind</span>
+                  <input
+                    type="checkbox"
+                    checked={layers.radar || layers.wind}
+                    onChange={() => {
+                      const next = !(layers.radar || layers.wind);
+                      if (layers.radar !== next) onToggleLayer('radar');
+                      if (layers.wind !== next) onToggleLayer('wind');
+                      if (layers.lightning !== next) onToggleLayer('lightning');
+                    }}
+                  />
+                </label>
+              </>
+            )}
+
+            {activeTab === 'tides' && (
+              <>
+                <select
+                  className="input-field"
+                  style={{ marginTop: 0 }}
+                  value={station.id}
+                  onChange={(e) => onChangeStation(e.target.value)}
+                >
+                  {SINGAPORE_TIDE_STATIONS.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
+
+                <div className="card-subtle">
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+                    <span style={{ fontSize: 18, fontWeight: 800, color: 'var(--accent)' }}>
+                      {currentHeight.toFixed(2)} m
+                    </span>
+                    <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                      {formattedTime} {offsetHours === 0 ? '(NOW)' : `(+${offsetHours}h)`}
+                    </span>
+                  </div>
+
+                  <svg viewBox="0 0 380 48" preserveAspectRatio="none" style={{ width: '100%', height: 48 }}>
+                    <path d={svgPath} fill="none" stroke="var(--accent)" strokeWidth="2.4" />
+                    <line
+                      x1={(offsetHours / 72) * 380}
+                      y1="0"
+                      x2={(offsetHours / 72) * 380}
+                      y2="48"
+                      stroke="#ef4444"
+                      strokeWidth="2"
+                    />
+                  </svg>
+
+                  <input
+                    type="range"
+                    min={0}
+                    max={72}
+                    step={1}
+                    value={offsetHours}
+                    onChange={(e) => onChangeOffsetHours(Number(e.target.value))}
+                    className="time-slider"
+                  />
+
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11 }}>
+                    {extremes.slice(0, 2).map((ex, i) => (
+                      <span key={i}>
+                        <strong>{ex.type}:</strong>{' '}
+                        {new Date(ex.timestamp).toLocaleTimeString('en-SG', {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                          hour12: false,
+                        })}{' '}
+                        ({ex.heightMeters.toFixed(1)}m)
+                      </span>
+                    ))}
+                  </div>
+                </div>
+
+                {offsetHours !== 0 && (
+                  <button className="btn" onClick={() => onChangeOffsetHours(0)}>
+                    Reset to Current Time
+                  </button>
+                )}
+              </>
+            )}
+
+            {activeTab === 'weather' && (
+              <>
+                {dangerCount > 0 && (
+                  <div className="card-subtle" style={{ borderColor: '#ef4444', background: 'rgba(239,68,68,0.12)' }}>
+                    <strong style={{ color: '#ef4444' }}>
+                      ⚠ {dangerCount} AIS Collision Risk Target(s) within 0.5 NM
+                    </strong>
+                  </div>
+                )}
+
+                {weather.squallAlert?.active && (
+                  <div className="card-subtle" style={{ borderColor: '#f59e0b', background: 'rgba(245,158,11,0.12)' }}>
+                    <strong>⚡ {weather.squallAlert.title}</strong>
+                    <span>{weather.squallAlert.detail}</span>
+                  </div>
+                )}
+
+                <div className="card-subtle">
+                  <div>
+                    <strong>Nowcast:</strong> {weather.forecast2h}
+                  </div>
+                  <div className="kv-grid">
+                    <div>
+                      <span className="section-label">Wave Height</span>
+                      <div style={{ fontWeight: 700 }}>{weather.waveHeightMeters.toFixed(1)} m</div>
+                    </div>
+                    <div>
+                      <span className="section-label">Pressure</span>
+                      <div style={{ fontWeight: 700 }}>{weather.pressureHpa} hPa</div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="section-label" style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                  <Wind size={12} /> NEA Wind Stations
+                </div>
+                {weather.windStations.slice(0, 4).map((s) => (
+                  <div key={s.id} className="toggle-item" style={{ cursor: 'default' }}>
+                    <span>{s.name}</span>
+                    <strong>
+                      {s.speedKnots} kn • {Math.round(s.directionDeg)}°
+                    </strong>
+                  </div>
+                ))}
+
+                <div style={{ fontSize: 12, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <Zap size={13} color="#eab308" />
+                  {weather.lightningStrikes.length > 0
+                    ? `${weather.lightningStrikes.length} lightning strikes near Singapore Strait`
+                    : 'No lightning strikes detected'}
+                </div>
+              </>
+            )}
+
+            {activeTab === 'tools' && (
+              <>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 6 }}>
+                  <button
+                    className={`btn ${erblMode ? 'primary' : ''}`}
+                    onClick={() => {
+                      onToggleErbl();
+                      onSelectTab(null);
+                    }}
+                  >
+                    <Ruler size={14} /> ERBL
+                  </button>
+                  <button
+                    className={`btn ${anchorActive ? 'primary' : ''}`}
+                    onClick={onToggleAnchor}
+                  >
+                    <Anchor size={14} /> Anchor
+                  </button>
+                  <button className="btn" onClick={onOpenWearable}>
+                    <Watch size={14} /> Watch
+                  </button>
+                </div>
+
+                <div className="section-label" style={{ marginTop: 4 }}>Auto-Route (Singapore Waters)</div>
+                <div className="kv-grid">
+                  <select className="input-field" value={startId} onChange={(e) => setStartId(e.target.value)}>
+                    {SINGAPORE_NAV_GRAPH.map((n) => (
+                      <option key={n.id} value={n.id}>
+                        {n.name}
+                      </option>
+                    ))}
+                  </select>
+                  <select className="input-field" value={endId} onChange={(e) => setEndId(e.target.value)}>
+                    {SINGAPORE_NAV_GRAPH.map((n) => (
+                      <option key={n.id} value={n.id}>
+                        {n.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <button className="btn primary" style={{ flex: 1 }} onClick={() => onPlanRoute(startId, endId)}>
+                    Plan Safe Route
+                  </button>
+                  {activeRoute && (
+                    <button className="btn" onClick={onClearRoute}>
+                      Clear
+                    </button>
+                  )}
+                </div>
+
+                {activeRoute && (
+                  <div className="card-subtle">
+                    <strong>{activeRoute.name}</strong>
+                    <div>
+                      {activeRoute.totalDistanceNm} NM • {activeRoute.estimatedMinutes} min • Min Depth{' '}
+                      {activeRoute.minDepthMeters}m
+                    </div>
+                    <button className="btn" onClick={handleDownloadGpx}>
+                      <Download size={13} /> Export GPX
+                    </button>
+                  </div>
+                )}
+
+                <div className="section-label" style={{ marginTop: 4 }}>
+                  Vessel Draft ({profile.draftMeters.toFixed(1)}m) • {vtisSector} ({vtisVhf})
+                </div>
+                <input
+                  type="range"
+                  min={0.5}
+                  max={10}
+                  step={0.5}
+                  value={profile.draftMeters}
+                  onChange={(e) => onChangeProfile({ ...profile, draftMeters: Number(e.target.value) })}
+                  className="time-slider"
+                />
+
+                <div className="section-label">MPA Notices</div>
+                {PORT_MARINE_NOTICES.slice(0, 2).map((n) => (
+                  <div key={n.id} className="card-subtle" style={{ padding: '7px 10px' }}>
+                    <strong>{n.id}: {n.title}</strong>
+                    <span style={{ color: 'var(--text-muted)', fontSize: 11 }}>{n.summary}</span>
+                  </div>
+                ))}
+              </>
+            )}
+          </div>
+        </section>
+      )}
+
+      <nav className="bottom-dock-wrap">
+        <div className="bottom-dock">
+          <button className={`dock-tab ${activeTab === 'chart' ? 'active' : ''}`} onClick={() => toggleTab('chart')}>
+            <Layers size={18} />
+            <span>Chart</span>
+          </button>
+          <button className={`dock-tab ${activeTab === 'tides' ? 'active' : ''}`} onClick={() => toggleTab('tides')}>
+            <Waves size={18} />
+            <span>Tides</span>
+          </button>
+          <button className={`dock-tab ${activeTab === 'weather' ? 'active' : ''}`} onClick={() => toggleTab('weather')}>
+            <CloudRain size={18} />
+            <span>Weather</span>
+          </button>
+          <button className={`dock-tab ${activeTab === 'tools' ? 'active' : ''}`} onClick={() => toggleTab('tools')}>
+            <Compass size={18} />
+            <span>Tools</span>
+          </button>
+        </div>
+      </nav>
+    </>
+  );
+};

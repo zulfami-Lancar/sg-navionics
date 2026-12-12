@@ -1,6 +1,7 @@
 import type { LightningStrike, WeatherSnapshot, WindStation } from '@sg-navionics/core';
 
-const WORKER_URL = import.meta.env.VITE_EDGE_WORKER_URL || '';
+const WORKER_URL =
+  import.meta.env.VITE_EDGE_WORKER_URL || 'https://sg-navionics-edge.bmzulfami2014.workers.dev';
 
 const FALLBACK_WIND_STATIONS: WindStation[] = [
   { id: 'S102', name: 'Semakau Landfill', lat: 1.189, lng: 103.768, speedKnots: 12.4, directionDeg: 215 },

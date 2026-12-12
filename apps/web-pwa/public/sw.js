@@ -20,11 +20,10 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
 
-  // Cache-first for OpenSeaMap, OSM, and CARTO map tiles for offline sea resilience
+  // Cache-first for OpenSeaMap and OpenFreeMap nautical vector tiles
   if (
     url.hostname.includes('openseamap.org') ||
-    url.hostname.includes('openstreetmap.org') ||
-    url.hostname.includes('basemaps.cartocdn.com')
+    url.hostname.includes('openfreemap.org')
   ) {
     event.respondWith(
       caches.open(TILE_CACHE).then(async (cache) => {

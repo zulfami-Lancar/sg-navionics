@@ -1,13 +1,9 @@
 import React from 'react';
-import { Anchor, Crosshair, LifeBuoy, Minus, Plus, Ruler } from 'lucide-react';
+import { Crosshair, LifeBuoy, Minus, Plus } from 'lucide-react';
 
 interface QuickRailProps {
   mobActive: boolean;
   onToggleMob: () => void;
-  anchorActive: boolean;
-  onToggleAnchor: () => void;
-  erblMode: boolean;
-  onToggleErbl: () => void;
   onCenterGps: () => void;
   onZoomIn: () => void;
   onZoomOut: () => void;
@@ -16,53 +12,29 @@ interface QuickRailProps {
 export const QuickRail: React.FC<QuickRailProps> = ({
   mobActive,
   onToggleMob,
-  anchorActive,
-  onToggleAnchor,
-  erblMode,
-  onToggleErbl,
   onCenterGps,
   onZoomIn,
   onZoomOut,
 }) => {
   return (
-    <aside className="quick-rail">
+    <aside className="right-fab-stack">
       <button
-        className={`rail-btn mob ${mobActive ? 'active' : ''}`}
+        className={`fab-btn mob ${mobActive ? 'active' : ''}`}
         onClick={onToggleMob}
-        title="Man Overboard Emergency Marker"
+        title="Man Overboard (MOB)"
       >
-        <LifeBuoy size={18} />
-        <span>MOB</span>
+        <LifeBuoy size={19} />
       </button>
 
-      <button
-        className={`rail-btn ${anchorActive ? 'active' : ''}`}
-        onClick={onToggleAnchor}
-        title="Anchor Drag Watch"
-      >
-        <Anchor size={18} />
-        <span>ANCHOR</span>
-      </button>
-
-      <button
-        className={`rail-btn ${erblMode ? 'active' : ''}`}
-        onClick={onToggleErbl}
-        title="Electronic Range & Bearing Line"
-      >
-        <Ruler size={18} />
-        <span>ERBL</span>
-      </button>
-
-      <button className="rail-btn" onClick={onCenterGps} title="Center on Own Ship">
+      <button className="fab-btn" onClick={onCenterGps} title="Center on GPS">
         <Crosshair size={18} />
-        <span>GPS</span>
       </button>
 
-      <button className="rail-btn" onClick={onZoomIn} title="Zoom In">
+      <button className="fab-btn desktop-only" onClick={onZoomIn} title="Zoom In">
         <Plus size={18} />
       </button>
 
-      <button className="rail-btn" onClick={onZoomOut} title="Zoom Out">
+      <button className="fab-btn desktop-only" onClick={onZoomOut} title="Zoom Out">
         <Minus size={18} />
       </button>
     </aside>

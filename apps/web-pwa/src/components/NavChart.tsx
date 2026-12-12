@@ -56,6 +56,39 @@ interface NavChartProps {
   mapRefOut: React.MutableRefObject<maplibregl.Map | null>;
 }
 
+const THEME_PALETTES: Record<
+  DisplayTheme,
+  {
+    land: string;
+    water: string;
+    coastline: string;
+    maritimeBorder: string;
+    waterLabel: string;
+  }
+> = {
+  day: {
+    land: '#eae4d0',       // Authentic S-52 / Navionics warm parchment land (ZERO roads/buildings)
+    water: '#d6ecfb',      // Clean nautical chart blue
+    coastline: '#7d93a5',  // Crisp shoreline edge
+    maritimeBorder: '#94a3b8',
+    waterLabel: '#1e4e79',
+  },
+  dusk: {
+    land: '#1e2633',
+    water: '#0c1c30',
+    coastline: '#475569',
+    maritimeBorder: '#64748b',
+    waterLabel: '#7dd3fc',
+  },
+  night: {
+    land: '#120505',       // Scotopic red-shift night vision land
+    water: '#04070c',      // Deep OLED sea black
+    coastline: '#7f1d1d',
+    maritimeBorder: '#991b1b',
+    waterLabel: '#ef4444',
+  },
+};
+
 function createCirclePolygon(center: LatLng, radiusMeters: number, steps = 48) {
   const coords: [number, number][] = [];
   const dLat = radiusMeters / 111320;
@@ -101,52 +134,91 @@ export const NavChart: React.FC<NavChartProps> = ({
   vesselsRef.current = vessels;
   onSelectVesselRef.current = onSelectVessel;
 
-  // Initialize MapLibre GL chart with OpenSeaMap + Singapore maritime layers
+  // Initialize pure nautical vector chart (OpenFreeMap water-only + OpenSeaMap seamarks)
+  // ZERO mainland roads, buildings, MRT lines, or inland clutter!
   useEffect(() => {
     if (!containerRef.current) return;
+    const p = THEME_PALETTES[theme];
 
     const map = new maplibregl.Map({
       container: containerRef.current,
       center: SINGAPORE_CENTER,
-      zoom: 11.2,
+      zoom: 11.4,
       minZoom: 9.5,
       maxZoom: 17,
       maxBounds: SINGAPORE_BOUNDS,
+      attributionControl: false,
       style: {
         version: 8,
         glyphs: 'https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf',
         sources: {
-          osm: {
-            type: 'raster',
-            tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
-            tileSize: 256,
-            attribution: '© OpenStreetMap contributors',
-          },
-          cartoDark: {
-            type: 'raster',
-            tiles: ['https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png'],
-            tileSize: 256,
-            attribution: '© CARTO',
+          openfreemap: {
+            type: 'vector',
+            url: 'https://tiles.openfreemap.org/planet',
           },
           openseamap: {
             type: 'raster',
             tiles: ['https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png'],
             tileSize: 256,
-            attribution: '© OpenSeaMap contributors',
+            attribution: '© OpenSeaMap',
           },
         },
         layers: [
-          { id: 'base-osm', type: 'raster', source: 'osm', paint: { 'raster-opacity': 0.92 } },
-          { id: 'base-dark', type: 'raster', source: 'cartoDark', layout: { visibility: 'none' } },
-          { id: 'seamark-overlay', type: 'raster', source: 'openseamap', paint: { 'raster-opacity': 0.95 } },
+          // Flat, clean landmass with zero inland features
+          {
+            id: 'nautical-land',
+            type: 'background',
+            paint: { 'background-color': p.land },
+          },
+          // Crisp ocean & strait water polygons only
+          {
+            id: 'nautical-water',
+            type: 'fill',
+            source: 'openfreemap',
+            'source-layer': 'water',
+            paint: { 'fill-color': p.water },
+          },
+          // Clean coastline border
+          {
+            id: 'nautical-coastline',
+            type: 'line',
+            source: 'openfreemap',
+            'source-layer': 'water',
+            paint: {
+              'line-color': p.coastline,
+              'line-width': 1.1,
+            },
+          },
+          // International maritime boundary only (SG / MY / ID waters)
+          {
+            id: 'maritime-boundary',
+            type: 'line',
+            source: 'openfreemap',
+            'source-layer': 'boundary',
+            filter: ['==', ['get', 'maritime'], 1],
+            paint: {
+              'line-color': p.maritimeBorder,
+              'line-width': 1,
+              'line-dasharray': [5, 4],
+              'line-opacity': 0.6,
+            },
+          },
+          // OpenSeaMap Seamarks (IALA Region A buoys, lights, beacons)
+          {
+            id: 'seamark-overlay',
+            type: 'raster',
+            source: 'openseamap',
+            paint: { 'raster-opacity': 0.96 },
+          },
         ],
       },
     });
 
-    map.addControl(new maplibregl.ScaleControl({ maxWidth: 120, unit: 'nautical' }), 'bottom-left');
+    map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-right');
+    map.addControl(new maplibregl.ScaleControl({ maxWidth: 90, unit: 'nautical' }), 'bottom-left');
 
     map.on('load', () => {
-      // 1. Bathymetry Depth Zones
+      // 1. Bathymetry Depth Zones (inserted BELOW seamarks so buoys stay sharp)
       map.addSource('bathymetry', { type: 'geojson', data: BATHYMETRY_GEOJSON as GeoJSON.FeatureCollection });
       map.addLayer(
         {
@@ -157,12 +229,12 @@ export const NavChart: React.FC<NavChartProps> = ({
             'fill-color': [
               'match',
               ['get', 'band'],
-              'shallow', '#38bdf8',
-              'medium', '#0284c7',
-              'deep', '#0c4a6e',
-              '#0369a1',
+              'shallow', '#93c5fd',
+              'medium', '#60a5fa',
+              'deep', '#2563eb',
+              '#60a5fa',
             ],
-            'fill-opacity': 0.22,
+            'fill-opacity': 0.16,
           },
         },
         'seamark-overlay'
@@ -170,22 +242,25 @@ export const NavChart: React.FC<NavChartProps> = ({
 
       // 2. Regulated Zones (Anchorages, Marine Park, Prohibited Live-Firing)
       map.addSource('zones', { type: 'geojson', data: ZONES_GEOJSON as GeoJSON.FeatureCollection });
-      map.addLayer({
-        id: 'zones-fill',
-        type: 'fill',
-        source: 'zones',
-        paint: {
-          'fill-color': [
-            'match',
-            ['get', 'kind'],
-            'restricted', '#ef4444',
-            'marine-park', '#10b981',
-            'anchorage', '#a855f7',
-            '#64748b',
-          ],
-          'fill-opacity': ['match', ['get', 'kind'], 'restricted', 0.28, 0.14],
+      map.addLayer(
+        {
+          id: 'zones-fill',
+          type: 'fill',
+          source: 'zones',
+          paint: {
+            'fill-color': [
+              'match',
+              ['get', 'kind'],
+              'restricted', '#ef4444',
+              'marine-park', '#10b981',
+              'anchorage', '#a855f7',
+              '#64748b',
+            ],
+            'fill-opacity': ['match', ['get', 'kind'], 'restricted', 0.24, 0.11],
+          },
         },
-      });
+        'seamark-overlay'
+      );
       map.addLayer({
         id: 'zones-outline',
         type: 'line',
@@ -194,13 +269,13 @@ export const NavChart: React.FC<NavChartProps> = ({
           'line-color': [
             'match',
             ['get', 'kind'],
-            'restricted', '#ef4444',
-            'marine-park', '#10b981',
-            'anchorage', '#c084fc',
+            'restricted', '#dc2626',
+            'marine-park', '#059669',
+            'anchorage', '#9333ea',
             '#94a3b8',
           ],
-          'line-width': 1.8,
-          'line-dasharray': [4, 2],
+          'line-width': 1.4,
+          'line-dasharray': [4, 3],
         },
       });
 
@@ -211,7 +286,7 @@ export const NavChart: React.FC<NavChartProps> = ({
         type: 'fill',
         source: 'tss',
         filter: ['==', ['get', 'kind'], 'tss-sep'],
-        paint: { 'fill-color': '#d946ef', 'fill-opacity': 0.22 },
+        paint: { 'fill-color': '#c026d3', 'fill-opacity': 0.18 },
       });
       map.addLayer({
         id: 'tss-lanes',
@@ -219,10 +294,10 @@ export const NavChart: React.FC<NavChartProps> = ({
         source: 'tss',
         filter: ['in', ['get', 'kind'], ['literal', ['tss-east', 'tss-west']]],
         paint: {
-          'line-color': ['match', ['get', 'kind'], 'tss-east', '#22c55e', '#f59e0b'],
-          'line-width': 3.5,
-          'line-opacity': 0.85,
-          'line-dasharray': [6, 3],
+          'line-color': ['match', ['get', 'kind'], 'tss-east', '#16a34a', '#d97706'],
+          'line-width': 2.6,
+          'line-opacity': 0.78,
+          'line-dasharray': [6, 4],
         },
       });
       map.addLayer({
@@ -231,10 +306,10 @@ export const NavChart: React.FC<NavChartProps> = ({
         source: 'tss',
         filter: ['==', ['get', 'kind'], 'fairway'],
         paint: {
-          'line-color': '#38bdf8',
-          'line-width': 2.2,
+          'line-color': '#0284c7',
+          'line-width': 1.8,
           'line-dasharray': [3, 3],
-          'line-opacity': 0.85,
+          'line-opacity': 0.75,
         },
       });
 
@@ -245,24 +320,24 @@ export const NavChart: React.FC<NavChartProps> = ({
         type: 'circle',
         source: 'landmarks',
         paint: {
-          'circle-radius': ['match', ['get', 'kind'], 'lighthouse', 7, 'marina', 6, 5],
+          'circle-radius': ['match', ['get', 'kind'], 'lighthouse', 6.5, 'marina', 5.5, 4.5],
           'circle-color': [
             'match',
             ['get', 'kind'],
             'lighthouse', '#facc15',
             'buoy-port', '#ef4444',
             'buoy-stbd', '#22c55e',
-            'buoy-safe', '#f8fafc',
+            'buoy-safe', '#ffffff',
             'buoy-cardinal', '#eab308',
-            'marina', '#38bdf8',
+            'marina', '#0284c7',
             '#cbd5e1',
           ],
-          'circle-stroke-width': 2,
-          'circle-stroke-color': '#081320',
+          'circle-stroke-width': 1.8,
+          'circle-stroke-color': '#0f172a',
         },
       });
 
-      // 5. Weather Radar Cell Overlay (simulated convective cells / storm blobs when radar enabled)
+      // 5. Weather Radar Cell Overlay
       map.addSource('weather-radar', {
         type: 'geojson',
         data: {
@@ -297,7 +372,7 @@ export const NavChart: React.FC<NavChartProps> = ({
         source: 'weather-radar',
         paint: {
           'fill-color': ['match', ['get', 'intensity'], 'heavy', '#f97316', '#22c55e'],
-          'fill-opacity': 0.32,
+          'fill-opacity': 0.28,
         },
       });
 
@@ -308,10 +383,10 @@ export const NavChart: React.FC<NavChartProps> = ({
         type: 'circle',
         source: 'wind-stations',
         paint: {
-          'circle-radius': 10,
-          'circle-color': 'rgba(14, 165, 233, 0.3)',
+          'circle-radius': 8,
+          'circle-color': 'rgba(2, 132, 199, 0.22)',
           'circle-stroke-width': 1.5,
-          'circle-stroke-color': '#38bdf8',
+          'circle-stroke-color': '#0284c7',
         },
       });
 
@@ -321,10 +396,7 @@ export const NavChart: React.FC<NavChartProps> = ({
         id: 'tidal-streams-line',
         type: 'line',
         source: 'tidal-streams',
-        paint: {
-          'line-color': '#2dd4bf',
-          'line-width': 3,
-        },
+        paint: { 'line-color': '#0d9488', 'line-width': 2.6 },
       });
 
       // 8. Lightning Strikes
@@ -334,7 +406,7 @@ export const NavChart: React.FC<NavChartProps> = ({
         type: 'circle',
         source: 'lightning',
         paint: {
-          'circle-radius': 7,
+          'circle-radius': 6.5,
           'circle-color': '#fde047',
           'circle-stroke-width': 2,
           'circle-stroke-color': '#ea580c',
@@ -347,7 +419,7 @@ export const NavChart: React.FC<NavChartProps> = ({
         id: 'active-route-line',
         type: 'line',
         source: 'active-route',
-        paint: { 'line-color': '#f43f5e', 'line-width': 3.5 },
+        paint: { 'line-color': '#e11d48', 'line-width': 3.5 },
       });
 
       // 10. Anchor Swing Circle
@@ -371,7 +443,7 @@ export const NavChart: React.FC<NavChartProps> = ({
         id: 'erbl-line',
         type: 'line',
         source: 'erbl',
-        paint: { 'line-color': '#facc15', 'line-width': 2.5, 'line-dasharray': [4, 2] },
+        paint: { 'line-color': '#eab308', 'line-width': 2.5, 'line-dasharray': [4, 2] },
       });
 
       // 12. AIS Vessels & Trails
@@ -380,7 +452,7 @@ export const NavChart: React.FC<NavChartProps> = ({
         id: 'ais-trails-line',
         type: 'line',
         source: 'ais-trails',
-        paint: { 'line-color': '#94a3b8', 'line-width': 1.5, 'line-opacity': 0.55 },
+        paint: { 'line-color': '#64748b', 'line-width': 1.3, 'line-opacity': 0.5 },
       });
 
       map.addSource('ais-vessels', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
@@ -389,21 +461,21 @@ export const NavChart: React.FC<NavChartProps> = ({
         type: 'circle',
         source: 'ais-vessels',
         paint: {
-          'circle-radius': ['case', ['==', ['get', 'risk'], 'danger'], 8.5, 6],
+          'circle-radius': ['case', ['==', ['get', 'risk'], 'danger'], 8, 5.5],
           'circle-color': [
             'case',
             ['==', ['get', 'risk'], 'danger'], '#ef4444',
             ['==', ['get', 'risk'], 'caution'], '#f59e0b',
             ['match', ['get', 'category'],
-              'cargo', '#3b82f6',
-              'tanker', '#ec4899',
-              'passenger', '#10b981',
-              'tug', '#06b6d4',
-              'pleasure', '#eab308',
-              '#cbd5e1',
+              'cargo', '#2563eb',
+              'tanker', '#db2777',
+              'passenger', '#059669',
+              'tug', '#0891b2',
+              'pleasure', '#ca8a04',
+              '#475569',
             ],
           ],
-          'circle-stroke-width': 2,
+          'circle-stroke-width': 1.8,
           'circle-stroke-color': '#ffffff',
         },
       });
@@ -415,8 +487,8 @@ export const NavChart: React.FC<NavChartProps> = ({
         type: 'circle',
         source: 'own-ship',
         paint: {
-          'circle-radius': 8,
-          'circle-color': '#38bdf8',
+          'circle-radius': 7.5,
+          'circle-color': '#0284c7',
           'circle-stroke-width': 3,
           'circle-stroke-color': '#ffffff',
         },
@@ -428,14 +500,14 @@ export const NavChart: React.FC<NavChartProps> = ({
         type: 'circle',
         source: 'mob-point',
         paint: {
-          'circle-radius': 10,
+          'circle-radius': 9.5,
           'circle-color': '#dc2626',
           'circle-stroke-width': 3,
           'circle-stroke-color': '#fef08a',
         },
       });
 
-      // Click handlers
+      // Interactive Popups & Clicks
       map.on('click', 'ais-vessels-dots', (e) => {
         if (erblModeRef.current) return;
         const mmsi = e.features?.[0]?.properties?.mmsi;
@@ -451,10 +523,10 @@ export const NavChart: React.FC<NavChartProps> = ({
         new maplibregl.Popup({ closeButton: true })
           .setLngLat(f.geometry.coordinates as [number, number])
           .setHTML(
-            `<div style="color:#0f172a;font-size:12px;">
+            `<div style="color:#0f172a;font-size:12px;line-height:1.4;">
               <strong>${props.name}</strong><br/>
               ${props.light ? `Light: <code>${props.light}</code><br/>` : ''}
-              ${props.vhf ? `Comms: ${props.vhf}` : ''}
+              ${props.vhf ? `${props.vhf}` : ''}
             </div>`
           )
           .addTo(map);
@@ -481,16 +553,18 @@ export const NavChart: React.FC<NavChartProps> = ({
     };
   }, [mapRefOut]);
 
-  // Sync theme base layer
+  // Dynamically update nautical vector colors on Day / Dusk / Night change
   useEffect(() => {
     const map = mapRefOut.current;
     if (!map || !map.isStyleLoaded()) return;
-    const isDark = theme !== 'day';
-    map.setLayoutProperty('base-osm', 'visibility', isDark ? 'none' : 'visible');
-    map.setLayoutProperty('base-dark', 'visibility', isDark ? 'visible' : 'none');
+    const p = THEME_PALETTES[theme];
+    if (map.getLayer('nautical-land')) map.setPaintProperty('nautical-land', 'background-color', p.land);
+    if (map.getLayer('nautical-water')) map.setPaintProperty('nautical-water', 'fill-color', p.water);
+    if (map.getLayer('nautical-coastline')) map.setPaintProperty('nautical-coastline', 'line-color', p.coastline);
+    if (map.getLayer('maritime-boundary')) map.setPaintProperty('maritime-boundary', 'line-color', p.maritimeBorder);
   }, [theme, mapRefOut]);
 
-  // Sync layer visibility & dynamic shallow-water bathymetry warning color
+  // Sync layer visibility & dynamic UKC shallow shading
   useEffect(() => {
     const map = mapRefOut.current;
     if (!map || !map.isStyleLoaded()) return;
@@ -514,21 +588,20 @@ export const NavChart: React.FC<NavChartProps> = ({
     setVis('weather-radar-fill', layers.radar);
     setVis('lightning-points', layers.lightning);
 
-    // Dynamic UKC shallow highlight: if shallow shelf (3.5m CD) + tide < draft + margin, color crimson!
     if (map.getLayer('bathymetry-fill')) {
       const shallowUnsafe = 3.5 + tideHeightMeters < profile.draftMeters + profile.ukcMarginMeters;
       map.setPaintProperty('bathymetry-fill', 'fill-color', [
         'match',
         ['get', 'band'],
-        'shallow', shallowUnsafe ? '#ef4444' : '#38bdf8',
-        'medium', '#0284c7',
-        'deep', '#0c4a6e',
-        '#0369a1',
+        'shallow', shallowUnsafe ? '#ef4444' : '#93c5fd',
+        'medium', '#60a5fa',
+        'deep', '#2563eb',
+        '#60a5fa',
       ]);
     }
   }, [layers, tideHeightMeters, profile, mapRefOut]);
 
-  // Sync dynamic GeoJSON data (AIS, Own Ship, Streams, Weather, Route, Anchor, MOB, ERBL)
+  // Sync live GeoJSON data
   useEffect(() => {
     const map = mapRefOut.current;
     if (!map || !map.isStyleLoaded()) return;
@@ -538,7 +611,6 @@ export const NavChart: React.FC<NavChartProps> = ({
       if (src) src.setData(data);
     };
 
-    // AIS vessels & trails
     setData('ais-vessels', {
       type: 'FeatureCollection',
       features: vessels.map((v) => ({
@@ -559,7 +631,6 @@ export const NavChart: React.FC<NavChartProps> = ({
         })),
     });
 
-    // Own ship
     setData('own-ship', {
       type: 'FeatureCollection',
       features: [
@@ -567,7 +638,6 @@ export const NavChart: React.FC<NavChartProps> = ({
       ],
     });
 
-    // Tidal stream vectors (drawn as directional line segments)
     setData('tidal-streams', {
       type: 'FeatureCollection',
       features: streams.map((s) => {
@@ -587,7 +657,6 @@ export const NavChart: React.FC<NavChartProps> = ({
       }),
     });
 
-    // Wind stations
     setData('wind-stations', {
       type: 'FeatureCollection',
       features: weather.windStations.map((w) => ({
@@ -597,7 +666,6 @@ export const NavChart: React.FC<NavChartProps> = ({
       })),
     });
 
-    // Lightning
     setData('lightning', {
       type: 'FeatureCollection',
       features: weather.lightningStrikes.map((l) => ({
@@ -607,7 +675,6 @@ export const NavChart: React.FC<NavChartProps> = ({
       })),
     });
 
-    // Active route
     setData('active-route', {
       type: 'FeatureCollection',
       features: activeRoute
@@ -624,14 +691,12 @@ export const NavChart: React.FC<NavChartProps> = ({
         : [],
     });
 
-    // Anchor swing circle
     setData('anchor-circle', {
       type: 'FeatureCollection',
       features:
         anchor.active && anchor.anchorPos ? [createCirclePolygon(anchor.anchorPos, anchor.radiusMeters)] : [],
     });
 
-    // MOB marker
     setData('mob-point', {
       type: 'FeatureCollection',
       features:
@@ -640,7 +705,6 @@ export const NavChart: React.FC<NavChartProps> = ({
           : [],
     });
 
-    // ERBL line
     setData('erbl', {
       type: 'FeatureCollection',
       features:

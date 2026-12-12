@@ -30,19 +30,20 @@ import {
 } from '@sg-navionics/core';
 import { NavChart, type LayerVisibility } from './components/NavChart';
 import { TopHud } from './components/TopHud';
-import { LeftDrawer } from './components/LeftDrawer';
 import { QuickRail } from './components/QuickRail';
-import { BottomTimeline } from './components/BottomTimeline';
+import { BottomDock, type DockTab } from './components/BottomDock';
 import { VesselCard } from './components/VesselCard';
 import { DisclaimerModal, WearableModal } from './components/SafetyModal';
 import { fetchSingaporeWeather } from './services/dataClient';
 
 export default function App() {
   const mapRef = useRef<maplibregl.Map | null>(null);
-  const [acceptedSafety, setAcceptedSafety] = useState(false);
+  const [acceptedSafety, setAcceptedSafety] = useState<boolean>(
+    () => localStorage.getItem('sg_nav_disclaimer_v1') === '1'
+  );
   const [showWearableModal, setShowWearableModal] = useState(false);
   const [theme, setTheme] = useState<DisplayTheme>('day');
-  const [drawerOpen, setDrawerOpen] = useState(true);
+  const [activeTab, setActiveTab] = useState<DockTab>(null); // Closed by default = 95% clean chart!
   const [online, setOnline] = useState(navigator.onLine);
 
   const [layers, setLayers] = useState<LayerVisibility>({
@@ -52,9 +53,9 @@ export default function App() {
     zones: true,
     landmarks: true,
     ais: true,
-    streams: true,
-    wind: true,
-    radar: true,
+    streams: false, // Off by default to reduce clutter; toggleable in Chart sheet
+    wind: false,
+    radar: false,
     lightning: true,
   });
 
@@ -66,7 +67,6 @@ export default function App() {
     ukcMarginMeters: 1.0,
   });
 
-  // Own ship defaults to off Sentosa / East Keppel Fairway if browser GPS is unavailable
   const [ownPos, setOwnPos] = useState<LatLng>({ lat: 1.242, lng: 103.842 });
   const [ownSog, setOwnSog] = useState<number>(8.4);
   const [ownCog, setOwnCog] = useState<number>(215);
@@ -102,12 +102,10 @@ export default function App() {
   });
   const [mob, setMob] = useState<MobState>({ active: false, pos: null, triggeredAt: null });
 
-  // Sync theme attribute on document root
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
   }, [theme]);
 
-  // Online / offline listeners
   useEffect(() => {
     const onOnline = () => setOnline(true);
     const onOffline = () => setOnline(false);
@@ -119,7 +117,6 @@ export default function App() {
     };
   }, []);
 
-  // Fetch live NEA Singapore weather + Open-Meteo marine every 5 minutes
   useEffect(() => {
     let active = true;
     const load = async () => {
@@ -134,7 +131,6 @@ export default function App() {
     };
   }, []);
 
-  // Live Browser GPS watchPosition (kept inside Singapore bounds if user is in SG)
   useEffect(() => {
     if (!('geolocation' in navigator)) return;
     const watchId = navigator.geolocation.watchPosition(
@@ -146,15 +142,12 @@ export default function App() {
           if (heading !== null && !Number.isNaN(heading)) setOwnCog(heading);
         }
       },
-      () => {
-        // Silently keep default Singapore Strait demo position
-      },
+      () => {},
       { enableHighAccuracy: true, maximumAge: 5000 }
     );
     return () => navigator.geolocation.clearWatch(watchId);
   }, []);
 
-  // Step AIS vessels every 2 seconds for smooth live movement
   useEffect(() => {
     const id = window.setInterval(() => {
       setVessels((prev) => stepSimulatedFleet(prev, 2, Date.now()));
@@ -162,7 +155,6 @@ export default function App() {
     return () => window.clearInterval(id);
   }, []);
 
-  // Evaluate Anchor Watch whenever ownPos changes
   useEffect(() => {
     if (anchor.active) {
       setAnchor((prev) => evaluateAnchorWatch(prev, ownPos));
@@ -173,12 +165,11 @@ export default function App() {
   const tideInfo = useMemo(() => interpolateTideHeight(ownPos, activeTimeMs), [ownPos, activeTimeMs]);
   const streams = useMemo(() => computeTidalStreams(activeTimeMs), [activeTimeMs]);
 
-  const chartDepthAtOwnShip = 12.4; // representative harbour/fairway CD depth
+  const chartDepthAtOwnShip = 12.4;
   const effectiveDepth = computeEffectiveDepth(chartDepthAtOwnShip, tideInfo.heightMeters);
   const ukc = computeUkc(chartDepthAtOwnShip, tideInfo.heightMeters, profile.draftMeters);
   const vtis = getVtisSector(ownPos);
 
-  // CPA / TCPA collision risk map across all AIS vessels
   const { cpaMap, dangerTargets } = useMemo(() => {
     const map = new Map<string, CpaResult>();
     const dangers: CpaResult[] = [];
@@ -214,16 +205,21 @@ export default function App() {
     });
   }, [ownPos, ownSog, ownCog, effectiveDepth, tideInfo, stationId, activeTimeMs, activeRoute, weather, cpaMap, anchor, mob]);
 
+  const alertCount =
+    (dangerTargets.length > 0 ? 1 : 0) +
+    (weather.squallAlert?.active ? 1 : 0) +
+    (anchor.active && anchor.dragging ? 1 : 0);
+
+  const handleAcceptSafety = () => {
+    localStorage.setItem('sg_nav_disclaimer_v1', '1');
+    setAcceptedSafety(true);
+  };
+
   const handlePlanRoute = (startId: string, endId: string) => {
     const startNode = SINGAPORE_NAV_GRAPH.find((n) => n.id === startId);
     const endNode = SINGAPORE_NAV_GRAPH.find((n) => n.id === endId);
     if (!startNode || !endNode) return;
-    const route = computeAutoRoute(startNode, endNode, profile, tideInfo.heightMeters);
-    setActiveRoute(route);
-  };
-
-  const handleErblClick = (pt: LatLng) => {
-    setErblPoints((prev) => (prev.length >= 2 ? [pt] : [...prev, pt]));
+    setActiveRoute(computeAutoRoute(startNode, endNode, profile, tideInfo.heightMeters));
   };
 
   const handleToggleAnchor = () => {
@@ -257,92 +253,61 @@ export default function App() {
         mob={mob}
         erblMode={erblMode}
         erblPoints={erblPoints}
-        onErblClick={handleErblClick}
-        onSelectVessel={setSelectedVessel}
+        onErblClick={(pt) => setErblPoints((prev) => (prev.length >= 2 ? [pt] : [...prev, pt]))}
+        onSelectVessel={(v) => {
+          setSelectedVessel(v);
+          if (v) setActiveTab(null);
+        }}
         mapRefOut={mapRef}
       />
 
       <TopHud
         sogKn={ownSog}
-        cogDeg={ownCog}
         effectiveDepthM={effectiveDepth}
-        tideHeightM={tideInfo.heightMeters}
         ukcMeters={ukc}
-        vtisSector={vtis.sector}
-        vtisVhf={vtis.vhf}
         theme={theme}
         onCycleTheme={() => setTheme((t) => (t === 'day' ? 'dusk' : t === 'dusk' ? 'night' : 'day'))}
-        drawerOpen={drawerOpen}
-        onToggleDrawer={() => setDrawerOpen((o) => !o)}
         online={online}
-        onOpenWearableModal={() => setShowWearableModal(true)}
+        alertCount={alertCount}
+        hasDangerAlert={dangerTargets.length > 0 || (anchor.active && anchor.dragging)}
+        onOpenAlerts={() => setActiveTab('weather')}
       />
 
-      {/* Active Safety / Weather / ERBL Alerts */}
-      <div className="alert-stack">
-        {mob.active && (
-          <div className="alert-banner danger">
-            <span>
-              🚨 MAN OVERBOARD ACTIVE — Steer {String(mobGuide.bearingDeg).padStart(3, '0')}°T • {mobGuide.distanceMeters}m • Call VHF Ch 16 / MPA MSCC
-            </span>
-            <button className="btn" onClick={handleToggleMob}>Cancel MOB</button>
-          </div>
-        )}
-        {anchor.active && anchor.dragging && (
-          <div className="alert-banner danger">
-            <span>⚓ ANCHOR DRAG ALARM — Drifted {anchor.currentDistanceMeters}m (Limit {anchor.radiusMeters}m)</span>
-            <button className="btn" onClick={handleToggleAnchor}>Silence</button>
-          </div>
-        )}
-        {dangerTargets.length > 0 && (
-          <div className="alert-banner danger">
-            <span>
-              ⚠ COLLISION RISK (CPA): {dangerTargets.length} vessel(s) within 0.5 NM (Min CPA {dangerTargets[0].cpaNm} NM in {dangerTargets[0].tcpaMin} min)
-            </span>
-          </div>
-        )}
-        {weather.squallAlert?.active && (
-          <div className="alert-banner warn">
-            <span>⚡ {weather.squallAlert.title}: {weather.squallAlert.detail}</span>
-          </div>
-        )}
-        {erblMode && (
-          <div className="alert-banner warn">
-            <span>
-              📏 ERBL Ruler Active:{' '}
-              {erblPoints.length === 2
-                ? `${haversineDistanceNm(erblPoints[0], erblPoints[1]).toFixed(2)} NM • Bearing ${Math.round(bearingDegrees(erblPoints[0], erblPoints[1]))}°T`
-                : 'Tap two points on the chart to measure range & bearing'}
-            </span>
-            <button className="btn" onClick={() => { setErblMode(false); setErblPoints([]); }}>Done</button>
-          </div>
-        )}
-      </div>
+      {/* Only show compact top pill during active MOB or ERBL measurement */}
+      {mob.active && (
+        <div className="active-mode-banner danger">
+          <span>
+            MOB: {String(mobGuide.bearingDeg).padStart(3, '0')}°T • {mobGuide.distanceMeters}m • VHF Ch 16
+          </span>
+          <button className="btn" style={{ padding: '2px 8px', color: '#fff', borderColor: '#fff' }} onClick={handleToggleMob}>
+            End
+          </button>
+        </div>
+      )}
 
-      {drawerOpen && (
-        <LeftDrawer
-          layers={layers}
-          onToggleLayer={(key) => setLayers((prev) => ({ ...prev, [key]: !prev[key] }))}
-          profile={profile}
-          onChangeProfile={setProfile}
-          weather={weather}
-          activeRoute={activeRoute}
-          onPlanRoute={handlePlanRoute}
-          onClearRoute={() => setActiveRoute(null)}
-          vesselCount={vessels.length}
-        />
+      {erblMode && !mob.active && (
+        <div className="active-mode-banner info">
+          <span>
+            {erblPoints.length === 2
+              ? `${haversineDistanceNm(erblPoints[0], erblPoints[1]).toFixed(2)} NM • ${Math.round(bearingDegrees(erblPoints[0], erblPoints[1]))}°T`
+              : 'Tap 2 points to measure'}
+          </span>
+          <button
+            className="btn"
+            style={{ padding: '2px 8px' }}
+            onClick={() => {
+              setErblMode(false);
+              setErblPoints([]);
+            }}
+          >
+            Done
+          </button>
+        </div>
       )}
 
       <QuickRail
         mobActive={mob.active}
         onToggleMob={handleToggleMob}
-        anchorActive={anchor.active}
-        onToggleAnchor={handleToggleAnchor}
-        erblMode={erblMode}
-        onToggleErbl={() => {
-          setErblMode((m) => !m);
-          setErblPoints([]);
-        }}
         onCenterGps={() => mapRef.current?.flyTo({ center: [ownPos.lng, ownPos.lat], zoom: 13 })}
         onZoomIn={() => mapRef.current?.zoomIn()}
         onZoomOut={() => mapRef.current?.zoomOut()}
@@ -356,15 +321,40 @@ export default function App() {
         />
       )}
 
-      <BottomTimeline
+      <BottomDock
+        activeTab={activeTab}
+        onSelectTab={(t) => {
+          setActiveTab(t);
+          if (t) setSelectedVessel(null);
+        }}
+        layers={layers}
+        onToggleLayer={(key) => setLayers((prev) => ({ ...prev, [key]: !prev[key] }))}
         stationId={stationId}
         onChangeStation={setStationId}
         offsetHours={offsetHours}
         onChangeOffsetHours={setOffsetHours}
         baseTimeMs={baseTimeMs}
+        weather={weather}
+        profile={profile}
+        onChangeProfile={setProfile}
+        activeRoute={activeRoute}
+        onPlanRoute={handlePlanRoute}
+        onClearRoute={() => setActiveRoute(null)}
+        erblMode={erblMode}
+        onToggleErbl={() => {
+          setErblMode((m) => !m);
+          setErblPoints([]);
+        }}
+        anchorActive={anchor.active}
+        onToggleAnchor={handleToggleAnchor}
+        vtisSector={vtis.sector}
+        vtisVhf={vtis.vhf}
+        vesselCount={vessels.length}
+        dangerCount={dangerTargets.length}
+        onOpenWearable={() => setShowWearableModal(true)}
       />
 
-      {!acceptedSafety && <DisclaimerModal onAccept={() => setAcceptedSafety(true)} />}
+      {!acceptedSafety && <DisclaimerModal onAccept={handleAcceptSafety} />}
       {showWearableModal && <WearableModal packet={wearablePacket} onClose={() => setShowWearableModal(false)} />}
     </div>
   );
