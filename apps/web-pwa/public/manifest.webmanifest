@@ -1,0 +1,19 @@
+{
+  "name": "SG-Navionics — Singapore Marine Navigation",
+  "short_name": "SG-Navionics",
+  "description": "Nautical charting, OpenSeaMap seamarks, AIS vessels, tides, and NEA weather intelligence for Singapore waters.",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#081320",
+  "theme_color": "#081320",
+  "categories": ["navigation", "weather", "utilities"],
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
