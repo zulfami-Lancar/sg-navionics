@@ -5,6 +5,17 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.3.0] — 2026-12-13 (Captain's Log & Sea Explorer Edition)
+### Added
+- **Captain Rank & XP Progression System ([gamification.ts](packages/core/src/gamification.ts)):** Progress through 7 authentic Singapore maritime ranks from *Lv.1 Deckhand* to *Lv.7 Admiral of the Strait* with animated XP & Rank-Up toast celebrations and audio chimes.
+- **Captain's Logbook ([CaptainsLogModal.tsx](apps/web-pwa/src/components/CaptainsLogModal.tsx)):** Tap your rank badge (`⚓ Lv.1`) in the top bar to view:
+  - **7 Interactive Singapore Sea Quests:** *Island Hopper*, *Strait Spotter*, *Tide Master*, *Safe Anchor*, *Storm Watcher*, *Cartographer*, and *Underway Sea Trial*.
+  - **10 Collectible Singapore Sea Stamps:** Maritime passport stamps for Raffles Lighthouse, Horsburgh Lighthouse, Sultan Shoal, Lazarus Lagoon, Kusu Island, Sisters' Marine Park, Pulau Hantu, ONE°15 Sentosa, Pulau Ubin, and Changi Sailing Club (auto-unlocked when sailing within `0.6 NM` or tapping to inspect).
+  - **Vessel Dex (Ship Spotter):** Every unique AIS vessel tapped on the Singapore Strait chart is logged into your personal ship collection (`+25 XP`).
+- **Interactive Helm Steering Pad (Demo Sim):** Steer your vessel directly on the live Singapore chart with tactile `◀ Port | Heading/Speed | Starboard ▶` helm controls while testing routes, dodging ships, and collecting Sea Stamps.
+
+---
+
 ## [1.2.0] — 2026-12-13
 ### Added
 - **GPX Route File Import:** Upload `.gpx` route/track files from Navionics, OpenCPN, or Garmin directly in `Tools` (`importRouteFromGpx`) to plot on the Singapore chart, start Turn-by-Turn Navigation, or save to your Cloudflare D1 account.

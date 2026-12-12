@@ -16,6 +16,9 @@ interface TopHudProps {
   onOpenAlerts: () => void;
   user: AuthUser | null;
   onOpenAccount: () => void;
+  rankBadge: string;
+  rankLevel: number;
+  onOpenLogbook: () => void;
 }
 
 export const TopHud: React.FC<TopHudProps> = ({
@@ -31,6 +34,9 @@ export const TopHud: React.FC<TopHudProps> = ({
   onOpenAlerts,
   user,
   onOpenAccount,
+  rankBadge,
+  rankLevel,
+  onOpenLogbook,
 }) => {
   return (
     <header className="top-pill">
@@ -59,6 +65,16 @@ export const TopHud: React.FC<TopHudProps> = ({
       </div>
 
       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+        <button
+          className="icon-pill-btn"
+          onClick={onOpenLogbook}
+          title="Open Captain's Logbook (Quests, Sea Stamps & Vessel Dex)"
+          style={{ borderColor: 'rgba(245,158,11,0.55)' }}
+        >
+          <span>{rankBadge}</span>
+          <span>Lv.{rankLevel}</span>
+        </button>
+
         {alertCount > 0 && (
           <button
             className={`icon-pill-btn ${hasDangerAlert ? 'alert-danger' : 'alert-warn'}`}

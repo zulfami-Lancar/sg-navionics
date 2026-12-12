@@ -9,21 +9,26 @@ import {
   computeMobGuidance,
   computeTidalStreams,
   computeUkc,
+  createInitialGamificationState,
   createSimulatedSingaporeFleet,
   evaluateAnchorWatch,
   exportRouteToGpx,
   findTideExtremes,
+  getRankForXp,
   getVtisSector,
   haversineDistanceNm,
   importRouteFromGpx,
   interpolateTideHeight,
+  SEA_QUESTS,
   SINGAPORE_NAV_GRAPH,
+  SINGAPORE_SEA_STAMPS,
   SINGAPORE_TIDE_STATIONS,
   stepSimulatedFleet,
   type AisVessel,
   type AnchorWatchState,
   type CpaResult,
   type DisplayTheme,
+  type GamificationState,
   type LatLng,
   type MobState,
   type PlannedRoute,
@@ -38,6 +43,7 @@ import { VesselCard } from './components/VesselCard';
 import { DisclaimerModal, WearableModal } from './components/SafetyModal';
 import { AccountModal } from './components/AccountModal';
 import { EmergencyModal } from './components/EmergencyModal';
+import { CaptainsLogModal } from './components/CaptainsLogModal';
 import { fetchSingaporeWeather } from './services/dataClient';
 import { connectLiveAisStream } from './services/aisClient';
 import {
@@ -61,6 +67,17 @@ export default function App() {
   const [showWearableModal, setShowWearableModal] = useState(false);
   const [showAccountModal, setShowAccountModal] = useState(false);
   const [showEmergencyModal, setShowEmergencyModal] = useState(false);
+  const [showLogbookModal, setShowLogbookModal] = useState(false);
+  const [xpToast, setXpToast] = useState<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+  const [gamification, setGamification] = useState<GamificationState>(() => {
+    try {
+      const raw = localStorage.getItem('sg_nav_gamification_v1');
+      return raw ? (JSON.parse(raw) as GamificationState) : createInitialGamificationState();
+    } catch {
+      return createInitialGamificationState();
+    }
+  });
   const [unitSystem, setUnitSystem] = useState<'nautical' | 'metric'>(
     () => (localStorage.getItem('sg_nav_units') === 'metric' ? 'metric' : 'nautical')
   );
@@ -193,6 +210,75 @@ export default function App() {
   }, [savedWaypoints]);
 
   useEffect(() => {
+    localStorage.setItem('sg_nav_gamification_v1', JSON.stringify(gamification));
+  }, [gamification]);
+
+  const showToast = (msg: string) => {
+    setXpToast(msg);
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setXpToast(null), 3200);
+  };
+
+  const awardQuest = (questId: string) => {
+    const q = SEA_QUESTS.find((item) => item.id === questId);
+    if (!q) return;
+    setGamification((prev) => {
+      if (prev.completedQuests.includes(questId)) return prev;
+      const prevRank = getRankForXp(prev.xp).current.level;
+      const nextXp = prev.xp + q.xp;
+      const nextRank = getRankForXp(nextXp).current;
+      if (nextRank.level > prevRank) {
+        showToast(`🎉 RANK UP! Lv.${nextRank.level} ${nextRank.title} (${nextRank.badge})`);
+        if (audioEnabled) playMarineAlarm('caution');
+      } else {
+        showToast(`${q.icon} Quest Complete: ${q.title} (+${q.xp} XP)`);
+      }
+      return {
+        ...prev,
+        xp: nextXp,
+        completedQuests: [...prev.completedQuests, questId],
+      };
+    });
+  };
+
+  const unlockStamp = (stampId: string) => {
+    const st = SINGAPORE_SEA_STAMPS.find((s) => s.id === stampId);
+    if (!st) return;
+    setGamification((prev) => {
+      if (prev.unlockedStamps.includes(stampId)) return prev;
+      const nextXp = prev.xp + st.xp;
+      showToast(`${st.icon} Sea Stamp Unlocked: ${st.name} (+${st.xp} XP)`);
+      if (audioEnabled) playMarineAlarm('caution');
+      return {
+        ...prev,
+        xp: nextXp,
+        unlockedStamps: [...prev.unlockedStamps, stampId],
+      };
+    });
+  };
+
+  const spotVessel = (v: AisVessel) => {
+    setGamification((prev) => {
+      if (prev.spottedVessels.some((s) => s.mmsi === v.mmsi)) return prev;
+      const nextSpotted = [{ mmsi: v.mmsi, name: v.name, category: v.category }, ...prev.spottedVessels];
+      const bonusQuest =
+        nextSpotted.length >= 3 && !prev.completedQuests.includes('q-ship-spotter');
+      const addedXp = 25 + (bonusQuest ? 75 : 0);
+      showToast(
+        bonusQuest
+          ? `🚢 Quest Complete: Strait Spotter (+100 XP)`
+          : `🔭 Ship Logged: ${v.name} (+25 XP)`
+      );
+      return {
+        ...prev,
+        xp: prev.xp + addedXp,
+        spottedVessels: nextSpotted,
+        completedQuests: bonusQuest ? [...prev.completedQuests, 'q-ship-spotter'] : prev.completedQuests,
+      };
+    });
+  };
+
+  useEffect(() => {
     if (!user) return;
     const t = window.setTimeout(() => {
       syncProfileToCloud(profile, stationId, theme, aisApiKey).catch(() => {});
@@ -322,6 +408,27 @@ export default function App() {
           setRecordedTrack((tr) => [...tr, [nextPos.lng, nextPos.lat]]);
         }
 
+        // Accumulate nautical miles sailed & auto-discover nearby Singapore Sea Stamps
+        setGamification((g) => {
+          const nextNm = g.totalNmSailed + stepNm;
+          if (nextNm >= 0.5 && !g.completedQuests.includes('q-sea-trial')) {
+            showToast('⛵ Quest Complete: Underway Sea Trial (+120 XP)');
+            return {
+              ...g,
+              totalNmSailed: nextNm,
+              xp: g.xp + 120,
+              completedQuests: [...g.completedQuests, 'q-sea-trial'],
+            };
+          }
+          return { ...g, totalNmSailed: nextNm };
+        });
+
+        for (const st of SINGAPORE_SEA_STAMPS) {
+          if (haversineDistanceNm(nextPos, st) < 0.6) {
+            unlockStamp(st.id);
+          }
+        }
+
         if (target && haversineDistanceNm(nextPos, target) < 0.15) {
           if (activeRoute && activeWpIdx < activeRoute.waypoints.length - 1) {
             setActiveWpIdx((i) => i + 1);
@@ -432,6 +539,7 @@ export default function App() {
         };
         setSavedWaypoints((prev) => [wp, ...prev]);
         saveWaypointToCloud(wp).catch(() => {});
+        awardQuest('q-cartographer');
       }
       setPlotMode('none');
       return;
@@ -482,11 +590,12 @@ export default function App() {
   };
 
   const handleToggleAnchor = () => {
-    setAnchor((prev) =>
-      prev.active
+    setAnchor((prev) => {
+      if (!prev.active) awardQuest('q-safe-anchor');
+      return prev.active
         ? { active: false, anchorPos: null, radiusMeters: 60, currentDistanceMeters: 0, dragging: false }
-        : { active: true, anchorPos: ownPos, radiusMeters: 60, currentDistanceMeters: 0, dragging: false }
-    );
+        : { active: true, anchorPos: ownPos, radiusMeters: 60, currentDistanceMeters: 0, dragging: false };
+    });
   };
 
   const handleToggleMob = () => {
@@ -524,7 +633,10 @@ export default function App() {
         onMapTap={handleMapTap}
         onSelectVessel={(v) => {
           setSelectedVessel(v);
-          if (v) setActiveTab(null);
+          if (v) {
+            setActiveTab(null);
+            spotVessel(v);
+          }
         }}
         mapRefOut={mapRef}
       />
@@ -542,7 +654,12 @@ export default function App() {
         onOpenAlerts={() => setActiveTab('weather')}
         user={user}
         onOpenAccount={() => setShowAccountModal(true)}
+        rankBadge={getRankForXp(gamification.xp).current.badge}
+        rankLevel={getRankForXp(gamification.xp).current.level}
+        onOpenLogbook={() => setShowLogbookModal(true)}
       />
+
+      {xpToast && <div className="xp-toast">{xpToast}</div>}
 
       {mob.active && (
         <div className="active-mode-banner danger">
@@ -626,6 +743,39 @@ export default function App() {
         />
       )}
 
+      {/* Interactive Helm Steering & Throttle Pad during Demo Sim */}
+      {demoUnderway && !activeTab && !selectedVessel && (
+        <div className="helm-pad">
+          <button
+            className="helm-btn"
+            onClick={() => setOwnCog((c) => (c - 15 + 360) % 360)}
+            title="Turn Port 15°"
+          >
+            ◀
+          </button>
+          <div style={{ textAlign: 'center', minWidth: 92, lineHeight: 1.15 }}>
+            <div style={{ fontSize: 10, color: 'var(--text-muted)', fontWeight: 700 }}>HELM SIM</div>
+            <div style={{ fontSize: 12, fontWeight: 800 }}>
+              {String(Math.round(ownCog)).padStart(3, '0')}°T • {profile.cruiseSpeedKnots}kn
+            </div>
+          </div>
+          <button
+            className="helm-btn"
+            onClick={() => setOwnCog((c) => (c + 15) % 360)}
+            title="Turn Starboard 15°"
+          >
+            ▶
+          </button>
+          <button
+            className="btn danger"
+            style={{ padding: '5px 9px', borderRadius: 999, fontSize: 11 }}
+            onClick={() => setDemoUnderway(false)}
+          >
+            Stop
+          </button>
+        </div>
+      )}
+
       <BottomDock
         activeTab={activeTab}
         onSelectTab={(t) => {
@@ -633,11 +783,20 @@ export default function App() {
           if (t) setSelectedVessel(null);
         }}
         layers={layers}
-        onToggleLayer={(key) => setLayers((prev) => ({ ...prev, [key]: !prev[key] }))}
+        onToggleLayer={(key) => {
+          setLayers((prev) => {
+            const nextVal = !prev[key];
+            if ((key === 'radar' || key === 'wind') && nextVal) awardQuest('q-storm-watcher');
+            return { ...prev, [key]: nextVal };
+          });
+        }}
         stationId={stationId}
         onChangeStation={setStationId}
         offsetHours={offsetHours}
-        onChangeOffsetHours={setOffsetHours}
+        onChangeOffsetHours={(h) => {
+          setOffsetHours(h);
+          if (h > 0) awardQuest('q-tide-master');
+        }}
         baseTimeMs={baseTimeMs}
         weather={weather}
         profile={profile}
@@ -646,7 +805,10 @@ export default function App() {
         navigating={navigating}
         onToggleNavigate={() => {
           setNavigating((n) => {
-            if (!n) setActiveWpIdx(1);
+            if (!n) {
+              setActiveWpIdx(1);
+              awardQuest('q-island-hopper');
+            }
             return !n;
           });
         }}
@@ -736,6 +898,16 @@ export default function App() {
       {!acceptedSafety && <DisclaimerModal onAccept={handleAcceptSafety} />}
       {showWearableModal && <WearableModal packet={wearablePacket} onClose={() => setShowWearableModal(false)} />}
       {showEmergencyModal && <EmergencyModal onClose={() => setShowEmergencyModal(false)} />}
+      {showLogbookModal && (
+        <CaptainsLogModal
+          state={gamification}
+          onFlyToStamp={(lat, lng, stampId) => {
+            mapRef.current?.flyTo({ center: [lng, lat], zoom: 14 });
+            unlockStamp(stampId);
+          }}
+          onClose={() => setShowLogbookModal(false)}
+        />
+      )}
       {showAccountModal && (
         <AccountModal
           user={user}

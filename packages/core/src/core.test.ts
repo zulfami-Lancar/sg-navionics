@@ -6,6 +6,7 @@ import {
   computeCpaTcpa,
   computeTideHeight,
   exportRouteToGpx,
+  getRankForXp,
   importRouteFromGpx,
   interpolateTideHeight,
   SINGAPORE_TIDE_STATIONS,
@@ -92,4 +93,15 @@ test('Wearable BLE telemetry packet stays strictly under 512 bytes', () => {
   });
   const bytes = new TextEncoder().encode(JSON.stringify(pkt)).length;
   assert.ok(bytes < 512, `Expected packet < 512B, got ${bytes}B`);
+});
+
+test('Captain Rank XP progression calculates levels and progress accurately', () => {
+  const lv1 = getRankForXp(0);
+  assert.equal(lv1.current.title, 'Deckhand');
+  const lv4 = getRankForXp(900);
+  assert.equal(lv4.current.title, 'Skipper');
+  assert.ok(lv4.progressPct > 0 && lv4.progressPct < 100);
+  const max = getRankForXp(5000);
+  assert.equal(max.current.title, 'Admiral of the Strait');
+  assert.equal(max.progressPct, 100);
 });
