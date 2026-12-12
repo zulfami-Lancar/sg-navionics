@@ -383,6 +383,47 @@ export const LANDMARKS_GEOJSON = {
   ],
 };
 
+/** Representative Singapore Waters Spot Water Depth Soundings (Chart Datum meters) */
+export const SOUNDINGS_GEOJSON = {
+  type: 'FeatureCollection' as const,
+  features: [
+    // Singapore Strait Deep Water Channel
+    { type: 'Feature' as const, properties: { depthCd: 34.0 }, geometry: { type: 'Point' as const, coordinates: [103.64, 1.155] } },
+    { type: 'Feature' as const, properties: { depthCd: 28.5 }, geometry: { type: 'Point' as const, coordinates: [103.72, 1.162] } },
+    { type: 'Feature' as const, properties: { depthCd: 32.0 }, geometry: { type: 'Point' as const, coordinates: [103.80, 1.192] } },
+    { type: 'Feature' as const, properties: { depthCd: 38.0 }, geometry: { type: 'Point' as const, coordinates: [103.88, 1.216] } },
+    { type: 'Feature' as const, properties: { depthCd: 42.0 }, geometry: { type: 'Point' as const, coordinates: [103.97, 1.246] } },
+    { type: 'Feature' as const, properties: { depthCd: 36.5 }, geometry: { type: 'Point' as const, coordinates: [104.09, 1.272] } },
+    { type: 'Feature' as const, properties: { depthCd: 31.0 }, geometry: { type: 'Point' as const, coordinates: [104.25, 1.312] } },
+    { type: 'Feature' as const, properties: { depthCd: 27.0 }, geometry: { type: 'Point' as const, coordinates: [104.39, 1.345] } },
+
+    // Port Fairways & Anchorages
+    { type: 'Feature' as const, properties: { depthCd: 16.5 }, geometry: { type: 'Point' as const, coordinates: [103.67, 1.238] } },
+    { type: 'Feature' as const, properties: { depthCd: 18.2 }, geometry: { type: 'Point' as const, coordinates: [103.73, 1.248] } },
+    { type: 'Feature' as const, properties: { depthCd: 17.0 }, geometry: { type: 'Point' as const, coordinates: [103.78, 1.222] } },
+    { type: 'Feature' as const, properties: { depthCd: 15.4 }, geometry: { type: 'Point' as const, coordinates: [103.805, 1.254] } },
+    { type: 'Feature' as const, properties: { depthCd: 14.8 }, geometry: { type: 'Point' as const, coordinates: [103.865, 1.255] } },
+    { type: 'Feature' as const, properties: { depthCd: 19.5 }, geometry: { type: 'Point' as const, coordinates: [103.918, 1.278] } },
+    { type: 'Feature' as const, properties: { depthCd: 16.2 }, geometry: { type: 'Point' as const, coordinates: [103.952, 1.288] } },
+    { type: 'Feature' as const, properties: { depthCd: 14.0 }, geometry: { type: 'Point' as const, coordinates: [104.032, 1.342] } },
+
+    // Southern Islands & Shallows
+    { type: 'Feature' as const, properties: { depthCd: 4.2 }, geometry: { type: 'Point' as const, coordinates: [103.840, 1.244] } },
+    { type: 'Feature' as const, properties: { depthCd: 3.1 }, geometry: { type: 'Point' as const, coordinates: [103.834, 1.214] } },
+    { type: 'Feature' as const, properties: { depthCd: 8.5 }, geometry: { type: 'Point' as const, coordinates: [103.854, 1.227] } },
+    { type: 'Feature' as const, properties: { depthCd: 6.4 }, geometry: { type: 'Point' as const, coordinates: [103.825, 1.233] } },
+    { type: 'Feature' as const, properties: { depthCd: 3.8 }, geometry: { type: 'Point' as const, coordinates: [103.925, 1.304] } },
+    { type: 'Feature' as const, properties: { depthCd: 4.5 }, geometry: { type: 'Point' as const, coordinates: [103.975, 1.318] } },
+    { type: 'Feature' as const, properties: { depthCd: 3.5 }, geometry: { type: 'Point' as const, coordinates: [103.648, 1.244] } },
+
+    // Johor Strait (East & West)
+    { type: 'Feature' as const, properties: { depthCd: 11.2 }, geometry: { type: 'Point' as const, coordinates: [103.968, 1.402] } },
+    { type: 'Feature' as const, properties: { depthCd: 9.8 }, geometry: { type: 'Point' as const, coordinates: [103.905, 1.425] } },
+    { type: 'Feature' as const, properties: { depthCd: 12.4 }, geometry: { type: 'Point' as const, coordinates: [103.838, 1.464] } },
+    { type: 'Feature' as const, properties: { depthCd: 8.2 }, geometry: { type: 'Point' as const, coordinates: [103.645, 1.348] } },
+  ],
+};
+
 /** Sample Active MPA Port Marine Notices (PMN) */
 export const PORT_MARINE_NOTICES = [
   {

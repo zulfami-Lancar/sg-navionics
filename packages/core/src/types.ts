@@ -95,6 +95,14 @@ export interface WindStation {
   directionDeg: number; // meteorological FROM direction
 }
 
+export interface RainfallStation {
+  id: string;
+  name: string;
+  lat: number;
+  lng: number;
+  rainMm: number; // 5-minute rainfall in mm
+}
+
 export interface LightningStrike {
   id: string;
   lat: number;
@@ -107,6 +115,7 @@ export interface WeatherSnapshot {
   timestamp: number;
   source: 'live-nea' | 'cached-nea' | 'simulated-fallback';
   windStations: WindStation[];
+  rainfallStations?: RainfallStation[];
   lightningStrikes: LightningStrike[];
   radarImageUrl?: string;
   radarTimestamp?: number;

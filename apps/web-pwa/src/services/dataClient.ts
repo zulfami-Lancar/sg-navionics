@@ -39,10 +39,11 @@ export async function fetchSingaporeWeather(): Promise<WeatherSnapshot> {
   }
 
   try {
-    const [windSpeedRes, windDirRes, forecast2hRes, marineRes] = await Promise.all([
+    const [windSpeedRes, windDirRes, forecast2hRes, rainfallRes, marineRes] = await Promise.all([
       fetch('https://api-open.data.gov.sg/v2/real-time/api/wind-speed'),
       fetch('https://api-open.data.gov.sg/v2/real-time/api/wind-direction'),
       fetch('https://api-open.data.gov.sg/v2/real-time/api/two-hr-forecast'),
+      fetch('https://api-open.data.gov.sg/v2/real-time/api/rainfall'),
       fetch(
         'https://marine-api.open-meteo.com/v1/marine?latitude=1.24&longitude=103.84&current=wave_height,swell_wave_direction'
       ),
@@ -51,6 +52,7 @@ export async function fetchSingaporeWeather(): Promise<WeatherSnapshot> {
     const windSpeedJson = windSpeedRes.ok ? await windSpeedRes.json() : null;
     const windDirJson = windDirRes.ok ? await windDirRes.json() : null;
     const forecast2hJson = forecast2hRes.ok ? await forecast2hRes.json() : null;
+    const rainfallJson = rainfallRes.ok ? await rainfallRes.json() : null;
     const marineJson = marineRes.ok ? await marineRes.json() : null;
 
     const dirMap = new Map<string, number>();
@@ -81,17 +83,32 @@ export async function fetchSingaporeWeather(): Promise<WeatherSnapshot> {
       }
     }
 
+    const rainMap = new Map<string, number>();
+    for (const r of rainfallJson?.data?.readings?.[0]?.data ?? []) {
+      rainMap.set(r.stationId, r.value);
+    }
+    const rainfallStations = (rainfallJson?.data?.stations ?? [])
+      .filter((st: any) => (rainMap.get(st.id) ?? 0) > 0 && st.location?.latitude && st.location?.longitude)
+      .map((st: any) => ({
+        id: st.id,
+        name: st.name,
+        lat: st.location.latitude,
+        lng: st.location.longitude,
+        rainMm: Number((rainMap.get(st.id) ?? 0).toFixed(1)),
+      }));
+
     const areaForecasts = forecast2hJson?.data?.items?.[0]?.forecasts ?? [];
     const sentosaFc = areaForecasts.find((f: { area: string }) => f.area === 'Sentosa')?.forecast;
     const forecast2h = sentosaFc || areaForecasts[0]?.forecast || 'Partly Cloudy (Marine)';
 
-    const hasStorm = /thunder|heavy|squall|shower/i.test(forecast2h);
+    const hasStorm = /thunder|heavy|squall|shower/i.test(forecast2h) || rainfallStations.some((r: any) => r.rainMm >= 4);
     const maxWind = windStations.reduce((m, s) => Math.max(m, s.speedKnots), 0);
 
     return {
       timestamp: now,
       source: windStations.length > 0 ? 'live-nea' : 'simulated-fallback',
       windStations: windStations.length > 0 ? windStations : FALLBACK_WIND_STATIONS,
+      rainfallStations,
       lightningStrikes: hasStorm ? createFallbackLightning(now) : [],
       forecast2h,
       forecast24h: hasStorm

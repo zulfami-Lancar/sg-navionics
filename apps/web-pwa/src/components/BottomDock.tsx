@@ -53,6 +53,9 @@ interface BottomDockProps {
   vesselCount: number;
   dangerCount: number;
   onOpenWearable: () => void;
+  aisApiKey: string;
+  aisStatus: 'simulated' | 'connecting' | 'live' | 'error';
+  onSaveAisKey: (key: string) => void;
 }
 
 export const BottomDock: React.FC<BottomDockProps> = ({
@@ -80,9 +83,13 @@ export const BottomDock: React.FC<BottomDockProps> = ({
   vesselCount,
   dangerCount,
   onOpenWearable,
+  aisApiKey,
+  aisStatus,
+  onSaveAisKey,
 }) => {
   const [startId, setStartId] = useState('one15');
   const [endId, setEndId] = useState('raffles-lh');
+  const [keyDraft, setKeyDraft] = useState(aisApiKey);
 
   const station = SINGAPORE_TIDE_STATIONS.find((s) => s.id === stationId) ?? SINGAPORE_TIDE_STATIONS[0];
   const activeTimeMs = baseTimeMs + offsetHours * 3600000;
@@ -312,6 +319,13 @@ export const BottomDock: React.FC<BottomDockProps> = ({
                 ))}
 
                 <div style={{ fontSize: 12, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <CloudRain size={13} color="#38bdf8" />
+                  {(weather.rainfallStations?.length ?? 0) > 0
+                    ? `Active rain at ${weather.rainfallStations!.length} NEA gauge(s) — toggle Rain Radar in Chart`
+                    : 'No active rain cells detected across Singapore NEA gauges'}
+                </div>
+
+                <div style={{ fontSize: 12, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 6 }}>
                   <Zap size={13} color="#eab308" />
                   {weather.lightningStrikes.length > 0
                     ? `${weather.lightningStrikes.length} lightning strikes near Singapore Strait`
@@ -404,6 +418,23 @@ export const BottomDock: React.FC<BottomDockProps> = ({
                     <span style={{ color: 'var(--text-muted)', fontSize: 11 }}>{n.summary}</span>
                   </div>
                 ))}
+
+                <div className="section-label" style={{ marginTop: 4 }}>
+                  Live AIS Feed ({aisStatus.toUpperCase()})
+                </div>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <input
+                    type="password"
+                    className="input-field"
+                    style={{ marginTop: 0, flex: 1 }}
+                    placeholder="Optional free AISStream.io API key"
+                    value={keyDraft}
+                    onChange={(e) => setKeyDraft(e.target.value)}
+                  />
+                  <button className="btn primary" onClick={() => onSaveAisKey(keyDraft.trim())}>
+                    Save
+                  </button>
+                </div>
               </>
             )}
           </div>

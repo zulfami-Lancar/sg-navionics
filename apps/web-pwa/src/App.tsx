@@ -35,6 +35,7 @@ import { BottomDock, type DockTab } from './components/BottomDock';
 import { VesselCard } from './components/VesselCard';
 import { DisclaimerModal, WearableModal } from './components/SafetyModal';
 import { fetchSingaporeWeather } from './services/dataClient';
+import { connectLiveAisStream } from './services/aisClient';
 
 export default function App() {
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -77,6 +78,8 @@ export default function App() {
 
   const [vessels, setVessels] = useState<AisVessel[]>(() => createSimulatedSingaporeFleet());
   const [selectedVessel, setSelectedVessel] = useState<AisVessel | null>(null);
+  const [aisApiKey, setAisApiKey] = useState<string>(() => localStorage.getItem('sg_nav_ais_key') || '');
+  const [aisStatus, setAisStatus] = useState<'simulated' | 'connecting' | 'live' | 'error'>('simulated');
 
   const [weather, setWeather] = useState<WeatherSnapshot>({
     timestamp: Date.now(),
@@ -148,12 +151,32 @@ export default function App() {
     return () => navigator.geolocation.clearWatch(watchId);
   }, []);
 
+  // Live AISStream.io when user enters a free key, otherwise smooth Singapore Strait simulator
   useEffect(() => {
+    if (aisApiKey) {
+      setVessels([]);
+      return connectLiveAisStream(
+        aisApiKey,
+        (updated) => {
+          setVessels((prev) => {
+            const idx = prev.findIndex((v) => v.mmsi === updated.mmsi);
+            if (idx === -1) return [...prev.slice(-199), updated];
+            const copy = [...prev];
+            copy[idx] = updated;
+            return copy;
+          });
+        },
+        (st) => setAisStatus(st)
+      );
+    }
+
+    setAisStatus('simulated');
+    setVessels((prev) => (prev.length === 0 ? createSimulatedSingaporeFleet() : prev));
     const id = window.setInterval(() => {
       setVessels((prev) => stepSimulatedFleet(prev, 2, Date.now()));
     }, 2000);
     return () => window.clearInterval(id);
-  }, []);
+  }, [aisApiKey]);
 
   useEffect(() => {
     if (anchor.active) {
@@ -352,6 +375,12 @@ export default function App() {
         vesselCount={vessels.length}
         dangerCount={dangerTargets.length}
         onOpenWearable={() => setShowWearableModal(true)}
+        aisApiKey={aisApiKey}
+        aisStatus={aisStatus}
+        onSaveAisKey={(k) => {
+          localStorage.setItem('sg_nav_ais_key', k);
+          setAisApiKey(k);
+        }}
       />
 
       {!acceptedSafety && <DisclaimerModal onAccept={handleAcceptSafety} />}
