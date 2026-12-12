@@ -5,6 +5,16 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.2.0] — 2026-12-13
+### Added
+- **GPX Route File Import:** Upload `.gpx` route/track files from Navionics, OpenCPN, or Garmin directly in `Tools` (`importRouteFromGpx`) to plot on the Singapore chart, start Turn-by-Turn Navigation, or save to your Cloudflare D1 account.
+- **Directional Own-Ship Boat Icon & Bow Heading Vector:** Replaced the plain own-ship circle with a rotated directional marine chevron (`own-ship-icon`) and projected 0.8 NM bow heading line.
+- **Singapore Marine Emergency & VHF Quick Reference:** Dedicated [EmergencyModal.tsx](apps/web-pwa/src/components/EmergencyModal.tsx) accessible from `Tools` and the active MOB banner with one-tap call to MPA MSCC (`+65 6325 2488`), Police Coast Guard (`999`), VHF Ch 16, STRAITREP VTIS channels (`Ch 73 / 14 / 10`), Port Control, and Singapore marinas (`Ch 77`).
+- **Nautical / Metric Unit Toggle:** Switch live HUD speed units between `KN / NM` and `KM/H / KM` in `Tools`.
+- **Automated Core Maritime Unit Tests:** Added [packages/core/src/core.test.ts](packages/core/src/core.test.ts) covering harmonic tides, Johor vs. Singapore Strait interpolation, CPA/TCPA collision risk, A* auto-routing + GPX round-trip, and `<512B` wearable BLE telemetry packet budget.
+
+---
+
 ## [1.1.0] — 2026-12-12
 ### Added
 - **Active Turn-by-Turn Helm Navigation Mode:** Tap **Start Nav** on any planned or custom route to activate live next-waypoint guidance (Bearing °T, Distance NM, ETA min), a dashed bearing leg line on the chart, and automatic waypoint advance within `0.15 NM`.

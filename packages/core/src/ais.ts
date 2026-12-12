@@ -1,4 +1,4 @@
-import type { AisVessel, CpaResult, LatLng, VesselCategory } from './types';
+import type { AisVessel, CpaResult, LatLng, VesselCategory } from './types.ts';
 
 const DEG2RAD = Math.PI / 180;
 const NM_PER_DEG_LAT = 60;

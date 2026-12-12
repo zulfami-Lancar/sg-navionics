@@ -1,4 +1,4 @@
-import type { LatLng, TideExtreme, TidePoint, TideStation, TidalStreamVector } from './types';
+import type { LatLng, TideExtreme, TidePoint, TideStation, TidalStreamVector } from './types.ts';
 
 // Constituent angular speeds in degrees per hour
 const OMEGA = {

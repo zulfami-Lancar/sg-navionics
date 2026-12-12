@@ -648,17 +648,32 @@ export const NavChart: React.FC<NavChartProps> = ({
         },
       });
 
-      // 14. Own Ship & MOB Marker
+      // 14. Own Ship (Directional Boat Chevron + Heading Vector) & MOB Marker
+      map.addSource('own-ship-vector', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+      map.addLayer({
+        id: 'own-ship-vector-line',
+        type: 'line',
+        source: 'own-ship-vector',
+        paint: { 'line-color': '#0284c7', 'line-width': 2.2, 'line-dasharray': [4, 2], 'line-opacity': 0.85 },
+      });
+
       map.addSource('own-ship', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
       map.addLayer({
-        id: 'own-ship-dot',
-        type: 'circle',
+        id: 'own-ship-icon',
+        type: 'symbol',
         source: 'own-ship',
+        layout: {
+          'icon-image': 'ship-icon',
+          'icon-size': 0.85,
+          'icon-rotate': ['get', 'heading'],
+          'icon-rotation-alignment': 'map',
+          'icon-allow-overlap': true,
+          'icon-ignore-placement': true,
+        },
         paint: {
-          'circle-radius': 7.5,
-          'circle-color': '#0284c7',
-          'circle-stroke-width': 3,
-          'circle-stroke-color': '#ffffff',
+          'icon-color': '#0284c7',
+          'icon-halo-color': '#ffffff',
+          'icon-halo-width': 2,
         },
       });
 
@@ -919,7 +934,30 @@ export const NavChart: React.FC<NavChartProps> = ({
     setData('own-ship', {
       type: 'FeatureCollection',
       features: [
-        { type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [ownPos.lng, ownPos.lat] } },
+        { type: 'Feature', properties: { heading: ownCog }, geometry: { type: 'Point', coordinates: [ownPos.lng, ownPos.lat] } },
+      ],
+    });
+
+    // Own-ship projected heading vector (~0.8 NM ahead along COG)
+    const ownRad = (ownCog * Math.PI) / 180;
+    const vecNm = 0.8;
+    setData('own-ship-vector', {
+      type: 'FeatureCollection',
+      features: [
+        {
+          type: 'Feature',
+          properties: {},
+          geometry: {
+            type: 'LineString',
+            coordinates: [
+              [ownPos.lng, ownPos.lat],
+              [
+                ownPos.lng + (vecNm * Math.sin(ownRad)) / (60 * Math.cos((ownPos.lat * Math.PI) / 180)),
+                ownPos.lat + (vecNm * Math.cos(ownRad)) / 60,
+              ],
+            ],
+          },
+        },
       ],
     });
 

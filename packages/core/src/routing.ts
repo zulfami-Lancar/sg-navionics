@@ -1,5 +1,5 @@
-import { haversineDistanceNm } from './ais';
-import type { LatLng, PlannedRoute, RouteWaypoint, VesselProfile } from './types';
+import { haversineDistanceNm } from './ais.ts';
+import type { LatLng, PlannedRoute, RouteWaypoint, VesselProfile } from './types.ts';
 
 interface NavNode {
   id: string;
@@ -161,4 +161,42 @@ export function exportRouteToGpx(route: PlannedRoute): string {
 ${trkpts}
   </rte>
 </gpx>`;
+}
+
+/**
+ * Parses GPX (<rtept>, <trkpt>, or <wpt>) into a PlannedRoute for immediate chart display & navigation.
+ */
+export function importRouteFromGpx(gpxXml: string, cruiseSpeedKnots = 10): PlannedRoute | null {
+  const nameMatch = gpxXml.match(/<name>([^<]+)<\/name>/i);
+  const routeName = nameMatch ? nameMatch[1].trim() : 'Imported GPX Route';
+
+  const ptRegex = /<(?:rtept|trkpt|wpt)\s+[^>]*lat=["']([^"']+)["'][^>]*lon=["']([^"']+)["'][^>]*>/gi;
+  const waypoints: RouteWaypoint[] = [];
+  let match: RegExpExecArray | null;
+  let idx = 1;
+  while ((match = ptRegex.exec(gpxXml)) !== null) {
+    const lat = Number(match[1]);
+    const lng = Number(match[2]);
+    if (Number.isFinite(lat) && Number.isFinite(lng)) {
+      waypoints.push({ id: `gpx-${idx}`, name: `WP ${idx}`, lat, lng });
+      idx++;
+    }
+  }
+
+  if (waypoints.length < 2) return null;
+
+  let totalDistanceNm = 0;
+  for (let i = 1; i < waypoints.length; i++) {
+    totalDistanceNm += haversineDistanceNm(waypoints[i - 1], waypoints[i]);
+  }
+
+  return {
+    id: `gpx-${Date.now()}`,
+    name: routeName,
+    waypoints,
+    totalDistanceNm: Number(totalDistanceNm.toFixed(2)),
+    estimatedMinutes: Math.round((totalDistanceNm / Math.max(1, cruiseSpeedKnots)) * 60),
+    minDepthMeters: 10.0,
+    warnings: ['Imported GPX route — verify depth clearances against Singapore chart soundings.'],
+  };
 }

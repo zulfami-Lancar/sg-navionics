@@ -11,11 +11,13 @@ import {
   MapPin,
   Navigation,
   Play,
+  Radio,
   Ruler,
   Save,
   Search,
   Square,
   Trash2,
+  Upload,
   Volume2,
   VolumeX,
   Watch,
@@ -87,6 +89,10 @@ interface BottomDockProps {
   vesselCount: number;
   dangerCount: number;
   onOpenWearable: () => void;
+  onOpenEmergency: () => void;
+  onImportGpxFile: (gpxXml: string) => void;
+  unitSystem: 'nautical' | 'metric';
+  onToggleUnitSystem: () => void;
   aisApiKey: string;
   aisStatus: 'simulated' | 'connecting' | 'live' | 'error';
   onSaveAisKey: (key: string) => void;
@@ -137,6 +143,10 @@ export const BottomDock: React.FC<BottomDockProps> = ({
   vesselCount,
   dangerCount,
   onOpenWearable,
+  onOpenEmergency,
+  onImportGpxFile,
+  unitSystem,
+  onToggleUnitSystem,
   aisApiKey,
   aisStatus,
   onSaveAisKey,
@@ -555,6 +565,20 @@ export const BottomDock: React.FC<BottomDockProps> = ({
                   <button className="btn primary" style={{ flex: 1 }} onClick={() => onPlanRoute(startId, endId)}>
                     Plan Safe Route
                   </button>
+                  <label className="btn" style={{ cursor: 'pointer' }} title="Import GPX Route File">
+                    <Upload size={13} /> GPX
+                    <input
+                      type="file"
+                      accept=".gpx,.xml"
+                      style={{ display: 'none' }}
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        file.text().then((txt) => onImportGpxFile(txt));
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
                   {activeRoute && (
                     <button className="btn" onClick={onClearRoute}>
                       Clear
@@ -661,6 +685,14 @@ export const BottomDock: React.FC<BottomDockProps> = ({
                   </button>
                   <button className="btn" style={{ fontSize: 11, padding: '7px 4px' }} onClick={onOpenWearable}>
                     <Watch size={12} /> Watch
+                  </button>
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+                  <button className="btn danger" style={{ fontSize: 11, padding: '7px 6px' }} onClick={onOpenEmergency}>
+                    <Radio size={12} /> Emergency / VHF
+                  </button>
+                  <button className="btn" style={{ fontSize: 11, padding: '7px 6px' }} onClick={onToggleUnitSystem}>
+                    Units: {unitSystem === 'nautical' ? 'KN / NM' : 'KM/H / KM'}
                   </button>
                 </div>
                 {cacheProgress && <div style={{ fontSize: 11, color: 'var(--accent)' }}>{cacheProgress}</div>}

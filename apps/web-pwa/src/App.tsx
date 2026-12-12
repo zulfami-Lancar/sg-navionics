@@ -15,6 +15,7 @@ import {
   findTideExtremes,
   getVtisSector,
   haversineDistanceNm,
+  importRouteFromGpx,
   interpolateTideHeight,
   SINGAPORE_NAV_GRAPH,
   SINGAPORE_TIDE_STATIONS,
@@ -36,6 +37,7 @@ import { BottomDock, type DockTab } from './components/BottomDock';
 import { VesselCard } from './components/VesselCard';
 import { DisclaimerModal, WearableModal } from './components/SafetyModal';
 import { AccountModal } from './components/AccountModal';
+import { EmergencyModal } from './components/EmergencyModal';
 import { fetchSingaporeWeather } from './services/dataClient';
 import { connectLiveAisStream } from './services/aisClient';
 import {
@@ -58,6 +60,10 @@ export default function App() {
   );
   const [showWearableModal, setShowWearableModal] = useState(false);
   const [showAccountModal, setShowAccountModal] = useState(false);
+  const [showEmergencyModal, setShowEmergencyModal] = useState(false);
+  const [unitSystem, setUnitSystem] = useState<'nautical' | 'metric'>(
+    () => (localStorage.getItem('sg_nav_units') === 'metric' ? 'metric' : 'nautical')
+  );
   const [user, setUser] = useState<AuthUser | null>(null);
 
   const [theme, setTheme] = useState<DisplayTheme>('day');
@@ -525,6 +531,7 @@ export default function App() {
 
       <TopHud
         sogKn={ownSog}
+        unitSystem={unitSystem}
         effectiveDepthM={effectiveDepth}
         ukcMeters={ukc}
         theme={theme}
@@ -542,6 +549,13 @@ export default function App() {
           <span>
             MOB: {String(mobGuide.bearingDeg).padStart(3, '0')}°T • {mobGuide.distanceMeters}m • VHF Ch 16
           </span>
+          <button
+            className="btn"
+            style={{ padding: '2px 7px', color: '#fff', borderColor: '#fff' }}
+            onClick={() => setShowEmergencyModal(true)}
+          >
+            VHF
+          </button>
           <button className="btn" style={{ padding: '2px 8px', color: '#fff', borderColor: '#fff' }} onClick={handleToggleMob}>
             End
           </button>
@@ -691,6 +705,26 @@ export default function App() {
         vesselCount={vessels.length}
         dangerCount={dangerTargets.length}
         onOpenWearable={() => setShowWearableModal(true)}
+        onOpenEmergency={() => setShowEmergencyModal(true)}
+        onImportGpxFile={(xml) => {
+          const parsed = importRouteFromGpx(xml, profile.cruiseSpeedKnots);
+          if (parsed) {
+            setActiveRoute(parsed);
+            setActiveTab(null);
+            const first = parsed.waypoints[0];
+            if (first) mapRef.current?.flyTo({ center: [first.lng, first.lat], zoom: 12.5 });
+          } else {
+            window.alert('Could not find at least 2 valid waypoints in that GPX file.');
+          }
+        }}
+        unitSystem={unitSystem}
+        onToggleUnitSystem={() => {
+          setUnitSystem((u) => {
+            const next = u === 'nautical' ? 'metric' : 'nautical';
+            localStorage.setItem('sg_nav_units', next);
+            return next;
+          });
+        }}
         aisApiKey={aisApiKey}
         aisStatus={aisStatus}
         onSaveAisKey={(k) => {
@@ -701,6 +735,7 @@ export default function App() {
 
       {!acceptedSafety && <DisclaimerModal onAccept={handleAcceptSafety} />}
       {showWearableModal && <WearableModal packet={wearablePacket} onClose={() => setShowWearableModal(false)} />}
+      {showEmergencyModal && <EmergencyModal onClose={() => setShowEmergencyModal(false)} />}
       {showAccountModal && (
         <AccountModal
           user={user}

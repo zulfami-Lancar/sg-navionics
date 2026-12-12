@@ -1,4 +1,4 @@
-import { bearingDegrees, haversineDistanceMeters, haversineDistanceNm } from './ais';
+import { bearingDegrees, haversineDistanceMeters, haversineDistanceNm } from './ais.ts';
 import type {
   AnchorWatchState,
   CpaResult,

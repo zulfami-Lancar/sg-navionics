@@ -1,6 +1,6 @@
 {
   "name": "sg-navionics",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "description": "SG-Navionics: Singapore Waters Nautical Charting, AIS, Tides & Weather PWA",
   "workspaces": [
@@ -11,6 +11,7 @@
     "dev": "npm run dev --workspace=apps/web-pwa",
     "dev:worker": "npm run dev --workspace=apps/edge-worker",
     "build": "npm run build --workspace=apps/web-pwa",
+    "test": "node --test packages/core/src/core.test.ts",
     "preview": "npm run preview --workspace=apps/web-pwa",
     "deploy:worker": "npm run deploy --workspace=apps/edge-worker",
     "deploy:pages": "npm run deploy --workspace=apps/web-pwa"

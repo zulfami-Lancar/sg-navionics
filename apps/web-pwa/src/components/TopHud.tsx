@@ -5,6 +5,7 @@ import type { AuthUser } from '../services/authClient';
 
 interface TopHudProps {
   sogKn: number;
+  unitSystem: 'nautical' | 'metric';
   effectiveDepthM: number;
   ukcMeters: number;
   theme: DisplayTheme;
@@ -19,6 +20,7 @@ interface TopHudProps {
 
 export const TopHud: React.FC<TopHudProps> = ({
   sogKn,
+  unitSystem,
   effectiveDepthM,
   ukcMeters,
   theme,
@@ -39,8 +41,10 @@ export const TopHud: React.FC<TopHudProps> = ({
           title={online ? 'Online' : 'Offline Mode'}
         />
         <div className="stat-chip">
-          <span className="stat-chip-val">{sogKn.toFixed(1)}</span>
-          <span className="stat-chip-label">KN</span>
+          <span className="stat-chip-val">
+            {unitSystem === 'metric' ? (sogKn * 1.852).toFixed(1) : sogKn.toFixed(1)}
+          </span>
+          <span className="stat-chip-label">{unitSystem === 'metric' ? 'KM/H' : 'KN'}</span>
         </div>
         <div className="divider-v" />
         <div className="stat-chip">
