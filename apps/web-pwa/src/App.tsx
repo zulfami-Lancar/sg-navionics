@@ -44,8 +44,10 @@ import { DisclaimerModal, WearableModal } from './components/SafetyModal';
 import { AccountModal } from './components/AccountModal';
 import { EmergencyModal } from './components/EmergencyModal';
 import { CaptainsLogModal } from './components/CaptainsLogModal';
+import { FrontMenu, type PlayableShip, type StraitMission } from './components/FrontMenu';
 import { fetchSingaporeWeather } from './services/dataClient';
 import { connectLiveAisStream } from './services/aisClient';
+import { playRewardFanfare, playSonarPing, playUiClick } from './services/soundFx';
 import {
   deleteRouteFromCloud,
   deleteWaypointFromCloud,
@@ -61,6 +63,10 @@ import { playMarineAlarm } from './services/offlineCache';
 
 export default function App() {
   const mapRef = useRef<maplibregl.Map | null>(null);
+  const [showFrontMenu, setShowFrontMenu] = useState<boolean>(true);
+  const [activeMission, setActiveMission] = useState<StraitMission | null>(null);
+  const [sonarPulseKey, setSonarPulseKey] = useState<number>(0);
+  const [throttlePct, setThrottlePct] = useState<number>(100);
   const [acceptedSafety, setAcceptedSafety] = useState<boolean>(
     () => localStorage.getItem('sg_nav_disclaimer_v1') === '1'
   );
@@ -229,9 +235,10 @@ export default function App() {
       const nextRank = getRankForXp(nextXp).current;
       if (nextRank.level > prevRank) {
         showToast(`🎉 RANK UP! Lv.${nextRank.level} ${nextRank.title} (${nextRank.badge})`);
-        if (audioEnabled) playMarineAlarm('caution');
+        playRewardFanfare(audioEnabled);
       } else {
         showToast(`${q.icon} Quest Complete: ${q.title} (+${q.xp} XP)`);
+        playRewardFanfare(audioEnabled);
       }
       return {
         ...prev,
@@ -248,7 +255,7 @@ export default function App() {
       if (prev.unlockedStamps.includes(stampId)) return prev;
       const nextXp = prev.xp + st.xp;
       showToast(`${st.icon} Sea Stamp Unlocked: ${st.name} (+${st.xp} XP)`);
-      if (audioEnabled) playMarineAlarm('caution');
+      playRewardFanfare(audioEnabled);
       return {
         ...prev,
         xp: nextXp,
@@ -381,27 +388,44 @@ export default function App() {
     }
   }, [ownPos, anchor.active, audioEnabled]);
 
-  // Optional on-land Demo Underway simulator so users can test live Turn-by-Turn Nav, Course-Up & Track Recording
+  // Keyboard steering (W/A/S/D or Arrow keys) when Helm Cockpit is active
+  useEffect(() => {
+    if (!demoUnderway || showFrontMenu) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') {
+        setOwnCog((c) => (c - 10 + 360) % 360);
+      } else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') {
+        setOwnCog((c) => (c + 10) % 360);
+      } else if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') {
+        setThrottlePct((t) => Math.min(100, t + 25));
+      } else if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') {
+        setThrottlePct((t) => Math.max(0, t - 25));
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [demoUnderway, showFrontMenu]);
+
+  // Optional on-land Demo Underway / Interactive Helm simulator
   useEffect(() => {
     if (!demoUnderway) return;
     const id = window.setInterval(() => {
+      const effectiveSpeed = Math.max(0, (profile.cruiseSpeedKnots * throttlePct) / 100);
+      setOwnSog(Number(effectiveSpeed.toFixed(1)));
+      if (effectiveSpeed < 0.2) return;
+
       setOwnPos((prev) => {
         const target =
           navigating && activeRoute && activeRoute.waypoints[activeWpIdx]
             ? activeRoute.waypoints[activeWpIdx]
             : null;
-        const headingDeg = target ? bearingDegrees(prev, target) : ownCog;
-        const speedKn = Math.max(4, profile.cruiseSpeedKnots);
-        const distNm = speedKn / 3600; // 1 second step (accelerated 4x for responsive demo)
-        const stepNm = distNm * 4;
+        const headingDeg = ownCog;
+        const stepNm = (effectiveSpeed / 3600) * 5;
         const rad = (headingDeg * Math.PI) / 180;
         const nextPos = {
           lat: prev.lat + (stepNm * Math.cos(rad)) / 60,
           lng: prev.lng + (stepNm * Math.sin(rad)) / (60 * Math.cos((prev.lat * Math.PI) / 180)),
         };
-
-        setOwnCog(headingDeg);
-        setOwnSog(speedKn);
 
         if (recordingTrack) {
           setRecordedDistNm((d) => d + stepNm);
@@ -413,6 +437,7 @@ export default function App() {
           const nextNm = g.totalNmSailed + stepNm;
           if (nextNm >= 0.5 && !g.completedQuests.includes('q-sea-trial')) {
             showToast('⛵ Quest Complete: Underway Sea Trial (+120 XP)');
+            playRewardFanfare(audioEnabled);
             return {
               ...g,
               totalNmSailed: nextNm,
@@ -429,19 +454,28 @@ export default function App() {
           }
         }
 
-        if (target && haversineDistanceNm(nextPos, target) < 0.15) {
+        if (target && haversineDistanceNm(nextPos, target) < 0.2) {
           if (activeRoute && activeWpIdx < activeRoute.waypoints.length - 1) {
             setActiveWpIdx((i) => i + 1);
+            const nextWp = activeRoute.waypoints[activeWpIdx + 1];
+            if (nextWp) setOwnCog(bearingDegrees(nextPos, nextWp));
           } else {
             setNavigating(false);
-            setDemoUnderway(false);
+            if (activeMission) {
+              const reward = activeMission.xpReward;
+              const title = activeMission.title;
+              setGamification((g) => ({ ...g, xp: g.xp + reward }));
+              showToast(`🏆 MISSION COMPLETE: ${title} (+${reward} XP)`);
+              playRewardFanfare(audioEnabled);
+              setActiveMission(null);
+            }
           }
         }
         return nextPos;
       });
     }, 1000);
     return () => window.clearInterval(id);
-  }, [demoUnderway, navigating, activeRoute, activeWpIdx, ownCog, profile.cruiseSpeedKnots, recordingTrack]);
+  }, [demoUnderway, throttlePct, navigating, activeRoute, activeWpIdx, ownCog, profile.cruiseSpeedKnots, recordingTrack, activeMission, audioEnabled]);
 
   // Auto-advance active waypoint on real GPS too
   useEffect(() => {
@@ -513,6 +547,75 @@ export default function App() {
   const handleAcceptSafety = () => {
     localStorage.setItem('sg_nav_disclaimer_v1', '1');
     setAcceptedSafety(true);
+  };
+
+  const handleSelectPlayableShip = (ship: PlayableShip) => {
+    playUiClick(audioEnabled);
+    setProfile({
+      name: ship.name,
+      draftMeters: ship.draftMeters,
+      airDraftMeters: 12,
+      cruiseSpeedKnots: ship.cruiseSpeedKnots,
+      ukcMarginMeters: ship.ukcMarginMeters,
+    });
+  };
+
+  const handleStartMission = (mission: StraitMission) => {
+    playUiClick(audioEnabled);
+    const startNode = SINGAPORE_NAV_GRAPH.find((n) => n.id === mission.startNodeId);
+    const endNode = SINGAPORE_NAV_GRAPH.find((n) => n.id === mission.endNodeId);
+    if (!startNode || !endNode) return;
+    const route = computeAutoRoute(startNode, endNode, profile, tideInfo.heightMeters);
+    setOwnPos({ lat: startNode.lat, lng: startNode.lng });
+    setActiveRoute(route);
+    setActiveMission(mission);
+    setActiveWpIdx(1);
+    setNavigating(true);
+    setDemoUnderway(true);
+    setThrottlePct(100);
+    if (route.waypoints[1]) {
+      setOwnCog(bearingDegrees(startNode, route.waypoints[1]));
+    }
+    setShowFrontMenu(false);
+    setAcceptedSafety(true);
+    localStorage.setItem('sg_nav_disclaimer_v1', '1');
+    awardQuest('q-island-hopper');
+    showToast(`🎯 Mission Started: ${mission.title} (+${mission.xpReward} XP)`);
+    mapRef.current?.flyTo({ center: [startNode.lng, startNode.lat], zoom: 12.6 });
+  };
+
+  const handleSonarPing = () => {
+    playSonarPing(audioEnabled);
+    setSonarPulseKey((k) => k + 1);
+    // Find nearest undiscovered Sea Stamp & nearest AIS ship
+    const undiscovered = SINGAPORE_SEA_STAMPS.filter((s) => !gamification.unlockedStamps.includes(s.id));
+    let nearestStamp = undiscovered[0];
+    let minStampDist = Infinity;
+    for (const s of undiscovered) {
+      const d = haversineDistanceNm(ownPos, s);
+      if (d < minStampDist) {
+        minStampDist = d;
+        nearestStamp = s;
+      }
+    }
+    let nearestShip = vessels[0];
+    let minShipDist = Infinity;
+    for (const v of vessels) {
+      const d = haversineDistanceNm(ownPos, v);
+      if (d < minShipDist) {
+        minShipDist = d;
+        nearestShip = v;
+      }
+    }
+    if (nearestStamp) {
+      const brg = Math.round(bearingDegrees(ownPos, nearestStamp));
+      showToast(
+        `📡 SONAR: ${nearestStamp.icon} ${nearestStamp.name} ${minStampDist.toFixed(1)} NM (${brg}°T)` +
+          (nearestShip ? ` • Ship ${minShipDist.toFixed(1)} NM` : '')
+      );
+    } else {
+      showToast(`📡 SONAR: All 10 SG Stamps collected! Nearest ship: ${nearestShip?.name ?? 'None'}`);
+    }
   };
 
   const handlePlanRoute = (startId: string, endId: string) => {
@@ -626,6 +729,7 @@ export default function App() {
         erblPoints={erblPoints}
         plotMode={plotMode}
         savedWaypoints={savedWaypoints}
+        unlockedStamps={gamification.unlockedStamps}
         recordedTrack={recordedTrack}
         nextWaypoint={nextWaypoint}
         courseUp={courseUp}
@@ -643,11 +747,15 @@ export default function App() {
 
       <TopHud
         sogKn={ownSog}
+        cogDeg={ownCog}
         unitSystem={unitSystem}
         effectiveDepthM={effectiveDepth}
         ukcMeters={ukc}
         theme={theme}
-        onCycleTheme={() => setTheme((t) => (t === 'day' ? 'dusk' : t === 'dusk' ? 'night' : 'day'))}
+        onCycleTheme={() => {
+          playUiClick(audioEnabled);
+          setTheme((t) => (t === 'day' ? 'dusk' : t === 'dusk' ? 'night' : 'day'));
+        }}
         online={online}
         alertCount={alertCount}
         hasDangerAlert={dangerTargets.length > 0 || (anchor.active && anchor.dragging)}
@@ -657,8 +765,13 @@ export default function App() {
         rankBadge={getRankForXp(gamification.xp).current.badge}
         rankLevel={getRankForXp(gamification.xp).current.level}
         onOpenLogbook={() => setShowLogbookModal(true)}
+        onOpenMenu={() => {
+          playUiClick(audioEnabled);
+          setShowFrontMenu(true);
+        }}
       />
 
+      {sonarPulseKey > 0 && <div key={sonarPulseKey} className="sonar-pulse-overlay" />}
       {xpToast && <div className="xp-toast">{xpToast}</div>}
 
       {mob.active && (
@@ -729,7 +842,17 @@ export default function App() {
         mobActive={mob.active}
         onToggleMob={handleToggleMob}
         courseUp={courseUp}
-        onToggleCourseUp={() => setCourseUp((c) => !c)}
+        onToggleCourseUp={() => {
+          playUiClick(audioEnabled);
+          setCourseUp((c) => !c);
+        }}
+        helmActive={demoUnderway}
+        onToggleHelm={() => {
+          playUiClick(audioEnabled);
+          setDemoUnderway((d) => !d);
+          setActiveTab(null);
+        }}
+        onSonarPing={handleSonarPing}
         onCenterGps={() => mapRef.current?.flyTo({ center: [ownPos.lng, ownPos.lat], zoom: 13 })}
         onZoomIn={() => mapRef.current?.zoomIn()}
         onZoomOut={() => mapRef.current?.zoomOut()}
@@ -743,35 +866,54 @@ export default function App() {
         />
       )}
 
-      {/* Interactive Helm Steering & Throttle Pad during Demo Sim */}
+      {/* Interactive Helm Steering & Throttle Cockpit */}
       {demoUnderway && !activeTab && !selectedVessel && (
         <div className="helm-pad">
           <button
             className="helm-btn"
-            onClick={() => setOwnCog((c) => (c - 15 + 360) % 360)}
-            title="Turn Port 15°"
+            onClick={() => {
+              playUiClick(audioEnabled);
+              setOwnCog((c) => (c - 15 + 360) % 360);
+            }}
+            title="Turn Port 15° (A / Left Arrow)"
           >
             ◀
           </button>
-          <div style={{ textAlign: 'center', minWidth: 92, lineHeight: 1.15 }}>
-            <div style={{ fontSize: 10, color: 'var(--text-muted)', fontWeight: 700 }}>HELM SIM</div>
+          <div style={{ textAlign: 'center', minWidth: 96, lineHeight: 1.15 }}>
+            <div style={{ fontSize: 10, color: 'var(--accent)', fontWeight: 800 }}>
+              {activeMission ? `🎯 ${activeMission.title.slice(0, 14)}` : profile.name}
+            </div>
             <div style={{ fontSize: 12, fontWeight: 800 }}>
-              {String(Math.round(ownCog)).padStart(3, '0')}°T • {profile.cruiseSpeedKnots}kn
+              {String(Math.round(ownCog)).padStart(3, '0')}°T • {ownSog.toFixed(1)}kn
             </div>
           </div>
           <button
             className="helm-btn"
-            onClick={() => setOwnCog((c) => (c + 15) % 360)}
-            title="Turn Starboard 15°"
+            onClick={() => {
+              playUiClick(audioEnabled);
+              setOwnCog((c) => (c + 15) % 360);
+            }}
+            title="Turn Starboard 15° (D / Right Arrow)"
           >
             ▶
           </button>
           <button
+            className="btn primary"
+            style={{ padding: '5px 8px', borderRadius: 999, fontSize: 10 }}
+            onClick={() => {
+              playUiClick(audioEnabled);
+              setThrottlePct((t) => (t === 100 ? 50 : t === 50 ? 0 : 100));
+            }}
+            title="Cycle Throttle (W/S)"
+          >
+            {throttlePct === 0 ? 'STOP' : `${throttlePct}%`}
+          </button>
+          <button
             className="btn danger"
-            style={{ padding: '5px 9px', borderRadius: 999, fontSize: 11 }}
+            style={{ padding: '5px 8px', borderRadius: 999, fontSize: 10 }}
             onClick={() => setDemoUnderway(false)}
           >
-            Stop
+            ✕
           </button>
         </div>
       )}
@@ -895,7 +1037,25 @@ export default function App() {
         }}
       />
 
-      {!acceptedSafety && <DisclaimerModal onAccept={handleAcceptSafety} />}
+      {showFrontMenu && (
+        <FrontMenu
+          gamification={gamification}
+          profile={profile}
+          user={user}
+          onSelectShip={handleSelectPlayableShip}
+          onSetSail={() => {
+            playUiClick(audioEnabled);
+            setShowFrontMenu(false);
+            setAcceptedSafety(true);
+            localStorage.setItem('sg_nav_disclaimer_v1', '1');
+          }}
+          onStartMission={handleStartMission}
+          onOpenLogbook={() => setShowLogbookModal(true)}
+          onOpenAccount={() => setShowAccountModal(true)}
+        />
+      )}
+
+      {!showFrontMenu && !acceptedSafety && <DisclaimerModal onAccept={handleAcceptSafety} />}
       {showWearableModal && <WearableModal packet={wearablePacket} onClose={() => setShowWearableModal(false)} />}
       {showEmergencyModal && <EmergencyModal onClose={() => setShowEmergencyModal(false)} />}
       {showLogbookModal && (

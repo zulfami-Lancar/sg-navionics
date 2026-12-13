@@ -3,6 +3,7 @@ import maplibregl from 'maplibre-gl';
 import {
   bearingDegrees,
   haversineDistanceNm,
+  SINGAPORE_SEA_STAMPS,
   type AisVessel,
   type AnchorWatchState,
   type CpaResult,
@@ -57,6 +58,7 @@ interface NavChartProps {
   erblPoints: LatLng[];
   plotMode: 'none' | 'route' | 'waypoint';
   savedWaypoints: SavedWaypoint[];
+  unlockedStamps: string[];
   recordedTrack: [number, number][];
   nextWaypoint: LatLng | null;
   courseUp: boolean;
@@ -176,6 +178,7 @@ export const NavChart: React.FC<NavChartProps> = ({
   erblPoints,
   plotMode,
   savedWaypoints,
+  unlockedStamps,
   recordedTrack,
   nextWaypoint,
   courseUp,
@@ -548,6 +551,21 @@ export const NavChart: React.FC<NavChartProps> = ({
           'circle-color': '#f59e0b',
           'circle-stroke-width': 2,
           'circle-stroke-color': '#ffffff',
+        },
+      });
+
+      // Glowing Collectible Singapore Sea Stamp Beacons
+      map.addSource('sea-stamps', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+      map.addLayer({
+        id: 'sea-stamps-glow',
+        type: 'circle',
+        source: 'sea-stamps',
+        paint: {
+          'circle-radius': ['case', ['==', ['get', 'unlocked'], true], 10, 15],
+          'circle-color': ['case', ['==', ['get', 'unlocked'], true], '#10b981', '#f59e0b'],
+          'circle-opacity': ['case', ['==', ['get', 'unlocked'], true], 0.18, 0.28],
+          'circle-stroke-width': 1.5,
+          'circle-stroke-color': ['case', ['==', ['get', 'unlocked'], true], '#34d399', '#fbbf24'],
         },
       });
 
@@ -1006,6 +1024,15 @@ export const NavChart: React.FC<NavChartProps> = ({
       })),
     });
 
+    setData('sea-stamps', {
+      type: 'FeatureCollection',
+      features: SINGAPORE_SEA_STAMPS.map((st) => ({
+        type: 'Feature',
+        properties: { id: st.id, name: st.name, unlocked: unlockedStamps.includes(st.id) },
+        geometry: { type: 'Point', coordinates: [st.lng, st.lat] },
+      })),
+    });
+
     setData('recorded-track', {
       type: 'FeatureCollection',
       features:
@@ -1091,7 +1118,7 @@ export const NavChart: React.FC<NavChartProps> = ({
             ]
           : [],
     });
-  }, [vessels, cpaMap, ownPos, streams, weather, activeRoute, anchor, mob, erblPoints, savedWaypoints, recordedTrack, nextWaypoint, mapRefOut]);
+  }, [vessels, cpaMap, ownPos, streams, weather, activeRoute, anchor, mob, erblPoints, savedWaypoints, unlockedStamps, recordedTrack, nextWaypoint, mapRefOut]);
 
   // Smoothly rotate chart for Course-Up vs North-Up helm orientation
   useEffect(() => {

@@ -1,10 +1,11 @@
 import React from 'react';
-import { AlertTriangle, Moon, Sun, Sunset, User } from 'lucide-react';
+import { AlertTriangle, Home, Moon, Sun, Sunset, User } from 'lucide-react';
 import type { DisplayTheme } from '@sg-navionics/core';
 import type { AuthUser } from '../services/authClient';
 
 interface TopHudProps {
   sogKn: number;
+  cogDeg: number;
   unitSystem: 'nautical' | 'metric';
   effectiveDepthM: number;
   ukcMeters: number;
@@ -19,10 +20,12 @@ interface TopHudProps {
   rankBadge: string;
   rankLevel: number;
   onOpenLogbook: () => void;
+  onOpenMenu: () => void;
 }
 
 export const TopHud: React.FC<TopHudProps> = ({
   sogKn,
+  cogDeg,
   unitSystem,
   effectiveDepthM,
   ukcMeters,
@@ -37,30 +40,45 @@ export const TopHud: React.FC<TopHudProps> = ({
   rankBadge,
   rankLevel,
   onOpenLogbook,
+  onOpenMenu,
 }) => {
+  const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+  const cardinal = dirs[Math.round(((cogDeg % 360) / 45)) % 8];
+
   return (
     <header className="top-pill">
-      <div className="pill-group">
-        <span
-          className="status-dot"
-          style={{ background: online ? 'var(--safe)' : 'var(--warn)' }}
-          title={online ? 'Online' : 'Offline Mode'}
-        />
-        <div className="stat-chip">
-          <span className="stat-chip-val">
-            {unitSystem === 'metric' ? (sogKn * 1.852).toFixed(1) : sogKn.toFixed(1)}
-          </span>
-          <span className="stat-chip-label">{unitSystem === 'metric' ? 'KM/H' : 'KN'}</span>
-        </div>
-        <div className="divider-v" />
-        <div className="stat-chip">
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+        <button className="icon-pill-btn" onClick={onOpenMenu} title="Back to Front Menu">
+          <Home size={14} />
+        </button>
+
+        <div className="pill-group">
           <span
-            className="stat-chip-val"
-            style={{ color: ukcMeters < 1.0 ? 'var(--danger)' : 'var(--accent)' }}
-          >
-            {effectiveDepthM.toFixed(1)}m
-          </span>
-          <span className="stat-chip-label">DEPTH</span>
+            className="status-dot"
+            style={{ background: online ? 'var(--safe)' : 'var(--warn)' }}
+            title={online ? 'Online' : 'Offline Mode'}
+          />
+          <div className="stat-chip">
+            <span className="stat-chip-val">
+              {unitSystem === 'metric' ? (sogKn * 1.852).toFixed(1) : sogKn.toFixed(1)}
+            </span>
+            <span className="stat-chip-label">{unitSystem === 'metric' ? 'KM/H' : 'KN'}</span>
+          </div>
+          <div className="divider-v" />
+          <div className="stat-chip desktop-only">
+            <span className="stat-chip-val">{String(Math.round(cogDeg)).padStart(3, '0')}°</span>
+            <span className="stat-chip-label">{cardinal}</span>
+          </div>
+          <div className="divider-v desktop-only" />
+          <div className="stat-chip">
+            <span
+              className="stat-chip-val"
+              style={{ color: ukcMeters < 1.0 ? 'var(--danger)' : 'var(--accent)' }}
+            >
+              {effectiveDepthM.toFixed(1)}m
+            </span>
+            <span className="stat-chip-label">DEP</span>
+          </div>
         </div>
       </div>
 

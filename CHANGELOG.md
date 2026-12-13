@@ -5,6 +5,23 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [2.0.0] — 2026-12-13 (Strait Commander — Interactive Naval Game UI Overhaul)
+### Added
+- **Full-Screen Animated Front Menu ([FrontMenu.tsx](apps/web-pwa/src/components/FrontMenu.tsx)):**
+  - Rotating naval radar-sweep backdrop over live Singapore waters, stylized *SG-NAVIONICS: Strait Commander* emblem, and live Captain Rank/XP/Stamps banner.
+  - **Playable Ship Hangar:** Select between 4 Singapore vessel classes before launching (*Interceptor RIB*, *Sentosa Cruiser Yacht*, *Strait Express Ferry*, *Harbour Tug*) — dynamically setting your real vessel draft, max speed, and UKC margin.
+  - **Playable Strait Missions:** Choose from 4 missions (*Southern Islands Dash*, *Raffles Beacon Run*, *East Johor Crossing*, *Eastern Sentinel Voyage*) that launch directly into active route guidance with XP bounties on completion.
+  - Quick **Home** button in the top HUD to return to the Front Menu anytime.
+- **Interactive On-Screen Helm Cockpit & Keyboard Controls:**
+  - 1-tap Gamepad button on the right rail toggles the floating rudder & throttle bar (`◀ Port | Heading/Speed | Starboard ▶ | Throttle 100%/50%/STOP`), plus full `W/A/S/D` & Arrow-Key steering on desktop.
+- **Active Sonar Ping Scanner (`📡`):**
+  - Expanding visual sonar ring overlay + synthesized naval sonar ping sound ([soundFx.ts](apps/web-pwa/src/services/soundFx.ts)) that scans and displays bearing & distance to the nearest undiscovered Singapore Sea Stamp and nearest AIS ship.
+- **Glowing Sea Stamp Discovery Beacons on Chart:**
+  - Undiscovered Singapore Sea Stamps glow amber on the chart and turn emerald once collected.
+- **Synthesized Naval Game Sound FX:** Tactile UI click, sonar ping sweep, and 4-note reward/mission fanfare via Web Audio API.
+
+---
+
 ## [1.3.0] — 2026-12-13 (Captain's Log & Sea Explorer Edition)
 ### Added
 - **Captain Rank & XP Progression System ([gamification.ts](packages/core/src/gamification.ts)):** Progress through 7 authentic Singapore maritime ranks from *Lv.1 Deckhand* to *Lv.7 Admiral of the Strait* with animated XP & Rank-Up toast celebrations and audio chimes.
